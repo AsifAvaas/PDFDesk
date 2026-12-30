@@ -1,0 +1,167 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PDFDesk.Desktop.ViewModels"
+        x:Class="PDFDesk.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding Title}"
+        Width="1200"
+        Height="780"
+        MinWidth="800"
+        MinHeight="520"
+        WindowStartupLocation="CenterScreen">
+
+  <DockPanel>
+    <!-- Top Toolbar -->
+    <Border DockPanel.Dock="Top"
+            Background="#1E1E24"
+            BorderBrush="#2E2E38"
+            BorderThickness="0,0,0,1"
+            Padding="14,8">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="PDFDesk" FontSize="16" FontWeight="SemiBold" Foreground="#F3F4F6" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button Content="Open PDF"
+                  Click="OnOpenFileClick"
+                  Background="#2563EB"
+                  Foreground="#FFFFFF"
+                  Padding="12,6"
+                  CornerRadius="6"
+                  ToolTip.Tip="Open a local PDF file (Ctrl+O)" />
+        </StackPanel>
+
+        <!-- Zoom Controls -->
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="6"
+                    IsVisible="{Binding HasDocument}">
+          <Button Content="−"
+                  Command="{Binding ZoomOutCommand}"
+                  Width="32"
+                  HorizontalContentAlignment="Center"
+                  ToolTip.Tip="Zoom Out (Ctrl+-)" />
+          <Button Content="{Binding ZoomPercentageText}"
+                  Command="{Binding ResetZoomCommand}"
+                  MinWidth="64"
+                  HorizontalContentAlignment="Center"
+                  ToolTip.Tip="Reset Zoom to 100% (Ctrl+0)" />
+          <Button Content="+"
+                  Command="{Binding ZoomInCommand}"
+                  Width="32"
+                  HorizontalContentAlignment="Center"
+                  ToolTip.Tip="Zoom In (Ctrl++)" />
+        </StackPanel>
+
+        <!-- Engine Status Pill -->
+        <Border Grid.Column="2"
+                Background="#272732"
+                CornerRadius="6"
+                Padding="10,4"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding EngineStatus}"
+                     FontSize="12"
+                     Foreground="#34D399"
+                     VerticalAlignment="Center" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Bottom Status Bar -->
+    <Border DockPanel.Dock="Bottom"
+            Background="#18181D"
+            BorderBrush="#2E2E38"
+            BorderThickness="0,1,0,0"
+            Padding="12,6">
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding StatusMessage}"
+                   FontSize="12"
+                   Foreground="#9CA3AF"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding PageCounterText}"
+                   FontSize="12"
+                   Foreground="#D1D5DB"
+                   Margin="0,0,16,0"
+                   VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2"
+                   Text="{Binding ZoomPercentageText}"
+                   FontSize="12"
+                   Foreground="#9CA3AF"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- Error Banner -->
+    <Border DockPanel.Dock="Top"
+            Background="#451A1A"
+            BorderBrush="#991B1B"
+            BorderThickness="0,0,0,1"
+            Padding="14,8"
+            IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock Text="{Binding ErrorMessage}"
+                 Foreground="#FCA5A5"
+                 FontSize="12"
+                 TextWrapping="Wrap" />
+    </Border>
+
+    <!-- Center Viewport -->
+    <Grid Background="#131317">
+      <!-- Welcome / Empty State -->
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Spacing="12"
+                  MaxWidth="440"
+                  IsVisible="{Binding !HasDocument}">
+        <TextBlock Text="PDFDesk"
+                   FontSize="32"
+                   FontWeight="Bold"
+                   HorizontalAlignment="Center"
+                   Foreground="#F9FAFB" />
+        <TextBlock Text="Privacy-first, open-source desktop PDF viewer &amp; editor."
+                   FontSize="14"
+                   HorizontalAlignment="Center"
+                   Foreground="#9CA3AF" />
+        <Button Content="Open PDF File (Ctrl+O)"
+                Click="OnOpenFileClick"
+                HorizontalAlignment="Center"
+                Background="#2563EB"
+                Foreground="#FFFFFF"
+                Padding="20,10"
+                CornerRadius="8"
+                Margin="0,8,0,0" />
+      </StackPanel>
+
+      <!-- Scrollable Document Pages -->
+      <ScrollViewer x:Name="DocumentScrollViewer"
+                    IsVisible="{Binding HasDocument}"
+                    HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollBarVisibility="Auto"
+                    ScrollChanged="OnDocumentScrollChanged"
+                    Padding="24">
+        <ItemsControl ItemsSource="{Binding Pages}" HorizontalAlignment="Center">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Vertical" Spacing="16" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PdfPageViewModel">
+              <Border Background="#FFFFFF"
+                      Width="{Binding DisplayWidth}"
+                      Height="{Binding DisplayHeight}"
+                      BoxShadow="0 4 16 0 #66000000"
+                      HorizontalAlignment="Center">
+                <Image Source="{Binding Image}"
+                       Width="{Binding DisplayWidth}"
+                       Height="{Binding DisplayHeight}"
+                       Stretch="Fill" />
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</Window>
