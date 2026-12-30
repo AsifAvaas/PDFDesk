@@ -1,262 +1,215 @@
 using System.Collections.ObjectModel;
-using Avalonia.Threading;
+using Avalonia;
+using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PDFDesk.Core.Interfaces;
 using PDFDesk.Core.Models;
 using PDFDesk.Core.Services;
-using PDFDesk.Desktop.Services;
 
 namespace PDFDesk.Desktop.ViewModels;
 
 public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
-    private const double MinZoom = 0.25;
-    private const double MaxZoom = 4.0;
-    private const double ZoomStep = 0.25;
-    private const double PageVerticalMargin = 16.0;
-
-    private readonly IPdfRenderer _pdfRenderer;
+    private readonly Func<IPdfRenderer> _rendererFactory;
     private readonly CoordinateMapper _coordinateMapper;
-    private CancellationTokenSource? _renderCts;
 
-    public ObservableCollection<PdfPageViewModel> Pages { get; } = [];
-
-    [ObservableProperty]
-    private string _title = "PDFDesk";
+    public ObservableCollection<DocumentViewModel> OpenDocuments { get; } = [];
 
     [ObservableProperty]
-    private bool _hasDocument;
+    private DocumentViewModel? _activeDocument;
 
     [ObservableProperty]
-    private string _fileName = "No document open";
+    private string _activeRibbonTab = "Home";
 
     [ObservableProperty]
-    private int _pageCount;
+    private bool _isLeftSidebarOpen = true;
 
     [ObservableProperty]
-    private int _currentPage;
+    private int _activeSidebarTab;
 
     [ObservableProperty]
-    private double _zoomLevel = 1.0;
+    private bool _isRightInspectorOpen;
 
     [ObservableProperty]
-    private bool _isLoading;
+    private bool _isDarkTheme = true;
 
     [ObservableProperty]
-    private string _statusMessage;
+    private bool _invertPageColors;
 
     [ObservableProperty]
-    private string _engineStatus;
+    private string _statusMessage = "Open a local PDF file (Ctrl+O) to begin.";
+
+    [ObservableProperty]
+    private string _engineStatus = "PDFium Engine: Ready";
 
     [ObservableProperty]
     private string? _errorMessage;
 
-    public string ZoomPercentageText => $"{Math.Round(ZoomLevel * 100)}%";
-    public string PageCounterText => HasDocument ? $"Page {CurrentPage} of {PageCount}" : "No pages";
+    public bool HasActiveDocument => ActiveDocument is not null;
+    public string WindowTitle => ActiveDocument is not null ? $"{ActiveDocument.FileName} — PDFDesk" : "PDFDesk";
+    public string ThemeToggleLabel => IsDarkTheme ? "Light UI" : "Dark UI";
+    public bool IsHomeRibbon => ActiveRibbonTab == "Home";
+    public bool IsAnnotateRibbon => ActiveRibbonTab == "Annotate";
+    public bool IsEditRibbon => ActiveRibbonTab == "Edit";
+    public bool IsPagesRibbon => ActiveRibbonTab == "Pages";
+    public bool IsProtectRibbon => ActiveRibbonTab == "Protect";
 
-    public MainWindowViewModel(IPdfRenderer pdfRenderer, CoordinateMapper coordinateMapper)
+    public MainWindowViewModel(Func<IPdfRenderer> rendererFactory, CoordinateMapper coordinateMapper)
     {
-        _pdfRenderer = pdfRenderer;
+        _rendererFactory = rendererFactory;
         _coordinateMapper = coordinateMapper;
-        _engineStatus = _pdfRenderer.IsEngineAvailable
-            ? "PDFium Engine: Ready"
-            : "PDFium Engine: Unavailable";
-        _statusMessage = "Open a local PDF file (Ctrl+O) to begin.";
     }
 
-    partial void OnZoomLevelChanged(double value) => OnPropertyChanged(nameof(ZoomPercentageText));
-    partial void OnHasDocumentChanged(bool value) => OnPropertyChanged(nameof(PageCounterText));
-    partial void OnCurrentPageChanged(int value) => OnPropertyChanged(nameof(PageCounterText));
-    partial void OnPageCountChanged(int value) => OnPropertyChanged(nameof(PageCounterText));
+    partial void OnActiveDocumentChanged(DocumentViewModel? value)
+    {
+        OnPropertyChanged(nameof(HasActiveDocument));
+        OnPropertyChanged(nameof(WindowTitle));
+
+        if (value is not null)
+        {
+            StatusMessage = value.StatusMessage;
+            _ = value.SetInvertColorsAsync(InvertPageColors);
+        }
+        else
+        {
+            StatusMessage = "Open a local PDF file (Ctrl+O) to begin.";
+        }
+    }
+
+    partial void OnActiveRibbonTabChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsHomeRibbon));
+        OnPropertyChanged(nameof(IsAnnotateRibbon));
+        OnPropertyChanged(nameof(IsEditRibbon));
+        OnPropertyChanged(nameof(IsPagesRibbon));
+        OnPropertyChanged(nameof(IsProtectRibbon));
+    }
+
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ThemeToggleLabel));
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeVariant = value ? ThemeVariant.Dark : ThemeVariant.Light;
+        }
+    }
 
     public async Task OpenDocumentFromPathAsync(string filePath)
     {
-        CancelActiveRender();
         ErrorMessage = null;
-        IsLoading = true;
-        StatusMessage = $"Opening {Path.GetFileName(filePath)}...";
+
+        // If already open in an existing tab, activate it
+        var existing = OpenDocuments.FirstOrDefault(
+            d => string.Equals(d.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            ActiveDocument = existing;
+            return;
+        }
+
+        var renderer = _rendererFactory();
+        var docVm = new DocumentViewModel(renderer, _coordinateMapper, InvertPageColors);
 
         try
         {
-            var info = await _pdfRenderer.OpenDocumentAsync(filePath);
-
-            ClearPages();
-
-            for (var i = 0; i < info.PageCount; i++)
-            {
-                var pageSize = _pdfRenderer.GetPageSize(i);
-                var canvasSize = _coordinateMapper.GetCanvasSize(pageSize, ZoomLevel);
-                Pages.Add(new PdfPageViewModel(i, pageSize, canvasSize.Width, canvasSize.Height));
-            }
-
-            FileName = info.FileName;
-            Title = $"{info.FileName} — PDFDesk";
-            PageCount = info.PageCount;
-            CurrentPage = info.PageCount > 0 ? 1 : 0;
-            HasDocument = true;
-            StatusMessage = $"Loaded {info.FileName} ({info.PageCount} {(info.PageCount == 1 ? "page" : "pages")})";
-
-            await RenderAllPagesAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            // Ignore cancellation from rapid file switching
+            StatusMessage = $"Opening {Path.GetFileName(filePath)}...";
+            await docVm.LoadAsync(filePath);
+            OpenDocuments.Add(docVm);
+            ActiveDocument = docVm;
+            StatusMessage = docVm.StatusMessage;
         }
         catch (Exception ex)
         {
+            docVm.Dispose();
             ErrorMessage = ex.Message;
             StatusMessage = "Failed to open PDF document.";
         }
-        finally
+    }
+
+    [RelayCommand]
+    private void SelectRibbonTab(string tabName)
+    {
+        if (!string.IsNullOrWhiteSpace(tabName))
         {
-            IsLoading = false;
+            ActiveRibbonTab = tabName;
         }
     }
 
     [RelayCommand]
-    private Task ZoomInAsync() => SetZoomAsync(ZoomLevel + ZoomStep);
+    private void SelectDocumentTab(DocumentViewModel document)
+    {
+        ActiveDocument = document;
+    }
 
     [RelayCommand]
-    private Task ZoomOutAsync() => SetZoomAsync(ZoomLevel - ZoomStep);
+    private void CloseDocument(DocumentViewModel? document)
+    {
+        if (document is null)
+        {
+            return;
+        }
+
+        var index = OpenDocuments.IndexOf(document);
+        if (index < 0)
+        {
+            return;
+        }
+
+        OpenDocuments.RemoveAt(index);
+
+        if (ReferenceEquals(ActiveDocument, document))
+        {
+            ActiveDocument = OpenDocuments.Count > 0
+                ? OpenDocuments[Math.Clamp(index, 0, OpenDocuments.Count - 1)]
+                : null;
+        }
+
+        document.Dispose();
+    }
 
     [RelayCommand]
-    private Task ResetZoomAsync() => SetZoomAsync(1.0);
+    private void CloseActiveDocument() => CloseDocument(ActiveDocument);
 
-    public async Task SetZoomAsync(double targetZoom)
+    [RelayCommand]
+    private void ToggleLeftSidebar() => IsLeftSidebarOpen = !IsLeftSidebarOpen;
+
+    [RelayCommand]
+    private void ToggleRightInspector() => IsRightInspectorOpen = !IsRightInspectorOpen;
+
+    [RelayCommand]
+    private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+
+    [RelayCommand]
+    private async Task ToggleInvertPageColorsAsync()
     {
-        var clamped = Math.Clamp(Math.Round(targetZoom, 2), MinZoom, MaxZoom);
-        if (Math.Abs(clamped - ZoomLevel) < 0.001)
+        InvertPageColors = !InvertPageColors;
+        if (ActiveDocument is not null)
         {
-            return;
-        }
-
-        ZoomLevel = clamped;
-
-        if (!HasDocument)
-        {
-            return;
-        }
-
-        foreach (var page in Pages)
-        {
-            var canvasSize = _coordinateMapper.GetCanvasSize(page.PageSize, ZoomLevel);
-            page.DisplayWidth = canvasSize.Width;
-            page.DisplayHeight = canvasSize.Height;
-        }
-
-        await RenderAllPagesAsync();
-    }
-
-    public void UpdateCurrentPageFromScroll(double verticalOffset)
-    {
-        if (!HasDocument || Pages.Count == 0)
-        {
-            return;
-        }
-
-        var accumulatedHeight = 0.0;
-        for (var i = 0; i < Pages.Count; i++)
-        {
-            var pageBlockHeight = Pages[i].DisplayHeight + PageVerticalMargin;
-            if (verticalOffset < accumulatedHeight + pageBlockHeight * 0.65)
-            {
-                CurrentPage = i + 1;
-                return;
-            }
-
-            accumulatedHeight += pageBlockHeight;
-        }
-
-        CurrentPage = Pages.Count;
-    }
-
-    private async Task RenderAllPagesAsync()
-    {
-        CancelActiveRender();
-        var cts = new CancellationTokenSource();
-        _renderCts = cts;
-        var token = cts.Token;
-
-        IsLoading = true;
-        StatusMessage = $"Rendering {PageCount} {(PageCount == 1 ? "page" : "pages")} at {ZoomPercentageText}...";
-
-        try
-        {
-            var snapshot = Pages.ToArray();
-            foreach (var pageVm in snapshot)
-            {
-                token.ThrowIfCancellationRequested();
-
-                var (pxW, pxH) = _coordinateMapper.GetPixelSize(pageVm.PageSize, ZoomLevel);
-                var rendered = await _pdfRenderer.RenderPageAsync(
-                    pageVm.PageIndex,
-                    pxW,
-                    pxH,
-                    pageVm.PageSize.Rotation,
-                    token);
-
-                token.ThrowIfCancellationRequested();
-
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (!token.IsCancellationRequested)
-                    {
-                        var bitmap = BitmapConverter.ToWriteableBitmap(rendered);
-                        pageVm.UpdateBitmap(bitmap);
-                    }
-                });
-            }
-
-            if (!token.IsCancellationRequested)
-            {
-                StatusMessage = $"{FileName} — Ready ({ZoomPercentageText})";
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Expected when zooming rapidly or opening another document
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = ex.Message;
-            StatusMessage = "Error while rendering page.";
-        }
-        finally
-        {
-            if (_renderCts == cts)
-            {
-                IsLoading = false;
-            }
+            await ActiveDocument.SetInvertColorsAsync(InvertPageColors);
         }
     }
 
-    private void CancelActiveRender()
-    {
-        if (_renderCts is null)
-        {
-            return;
-        }
+    [RelayCommand]
+    private Task SetContinuousModeAsync() =>
+        ActiveDocument?.SetViewModeAsync(PdfViewMode.Continuous) ?? Task.CompletedTask;
 
-        _renderCts.Cancel();
-        _renderCts.Dispose();
-        _renderCts = null;
-    }
+    [RelayCommand]
+    private Task SetSinglePageModeAsync() =>
+        ActiveDocument?.SetViewModeAsync(PdfViewMode.SinglePage) ?? Task.CompletedTask;
 
-    private void ClearPages()
-    {
-        foreach (var page in Pages)
-        {
-            page.Dispose();
-        }
-
-        Pages.Clear();
-    }
+    [RelayCommand]
+    private Task SetTwoPageModeAsync() =>
+        ActiveDocument?.SetViewModeAsync(PdfViewMode.TwoPageSpread) ?? Task.CompletedTask;
 
     public void Dispose()
     {
-        CancelActiveRender();
-        ClearPages();
-        _pdfRenderer.Dispose();
+        foreach (var doc in OpenDocuments)
+        {
+            doc.Dispose();
+        }
+
+        OpenDocuments.Clear();
+        ActiveDocument = null;
     }
 }

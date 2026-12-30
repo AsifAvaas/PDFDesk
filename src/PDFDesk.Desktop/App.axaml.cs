@@ -46,8 +46,9 @@ public partial class App : Application
         services.AddSingleton<CommandHistory>();
         services.AddSingleton<CoordinateMapper>();
 
-        // Native PDF engines
+        // Native PDF engines (factory creates one renderer per open document tab)
         services.AddTransient<IPdfRenderer, PdfiumRenderer>();
+        services.AddSingleton<Func<IPdfRenderer>>(sp => () => sp.GetRequiredService<IPdfRenderer>());
 
         // ViewModels
         services.AddTransient<MainWindowViewModel>();

@@ -3,7 +3,7 @@ using PDFDesk.Core.Models;
 namespace PDFDesk.Core.Interfaces;
 
 /// <summary>
-/// Abstraction for loading and rendering PDF documents without UI dependencies.
+/// Abstraction for loading, rendering, inspecting, and searching PDF documents without UI dependencies.
 /// </summary>
 public interface IPdfRenderer : IDisposable
 {
@@ -30,6 +30,19 @@ public interface IPdfRenderer : IDisposable
         int pixelWidth,
         int pixelHeight,
         PageRotation rotation = PageRotation.Rotate0,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Extracts the hierarchical outline (bookmarks) tree for the currently open document.
+    /// </summary>
+    Task<IReadOnlyList<PdfBookmarkItem>> GetBookmarksAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Searches all pages of the currently open document for the given query string.
+    /// </summary>
+    Task<IReadOnlyList<TextSearchMatch>> SearchTextAsync(
+        string query,
+        bool matchCase = false,
         CancellationToken cancellationToken = default);
 
     /// <summary>
