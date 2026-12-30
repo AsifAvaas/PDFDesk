@@ -12,6 +12,7 @@ namespace PDFDesk.Desktop.ViewModels;
 public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private readonly Func<IPdfRenderer> _rendererFactory;
+    private readonly IPdfEditor _pdfEditor;
     private readonly CoordinateMapper _coordinateMapper;
 
     public ObservableCollection<DocumentViewModel> OpenDocuments { get; } = [];
@@ -41,13 +42,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string _statusMessage = "Open a local PDF file (Ctrl+O) to begin.";
 
     [ObservableProperty]
-    private string _engineStatus = "PDFium Engine: Ready";
+    private string _engineStatus;
 
     [ObservableProperty]
     private string? _errorMessage;
 
     public bool HasActiveDocument => ActiveDocument is not null;
-    public string WindowTitle => ActiveDocument is not null ? $"{ActiveDocument.FileName} — PDFDesk" : "PDFDesk";
+    public string WindowTitle => ActiveDocument is not null ? $"{ActiveDocument.TabTitle} — PDFDesk" : "PDFDesk";
     public string ThemeToggleLabel => IsDarkTheme ? "Light UI" : "Dark UI";
     public bool IsHomeRibbon => ActiveRibbonTab == "Home";
     public bool IsAnnotateRibbon => ActiveRibbonTab == "Annotate";
@@ -55,10 +56,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsPagesRibbon => ActiveRibbonTab == "Pages";
     public bool IsProtectRibbon => ActiveRibbonTab == "Protect";
 
-    public MainWindowViewModel(Func<IPdfRenderer> rendererFactory, CoordinateMapper coordinateMapper)
+    public MainWindowViewModel(
+        Func<IPdfRenderer> rendererFactory,
+        IPdfEditor pdfEditor,
+        CoordinateMapper coordinateMapper)
     {
         _rendererFactory = rendererFactory;
+        _pdfEditor = pdfEditor;
         _coordinateMapper = coordinateMapper;
+        _engineStatus = _pdfEditor.IsQpdfAvailable
+            ? "PDFium + qpdf: Ready"
+            : "PDFium Engine: Ready";
     }
 
     partial void OnActiveDocumentChanged(DocumentViewModel? value)
@@ -99,7 +107,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         ErrorMessage = null;
 
-        // If already open in an existing tab, activate it
         var existing = OpenDocuments.FirstOrDefault(
             d => string.Equals(d.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
@@ -109,7 +116,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         var renderer = _rendererFactory();
-        var docVm = new DocumentViewModel(renderer, _coordinateMapper, InvertPageColors);
+        var docVm = new DocumentViewModel(renderer, _pdfEditor, _coordinateMapper, InvertPageColors);
 
         try
         {
@@ -125,6 +132,57 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ErrorMessage = ex.Message;
             StatusMessage = "Failed to open PDF document.";
         }
+    }
+
+    public async Task MergePdfsAsync(IReadOnlyList<string> inputPaths, string outputPath)
+    {
+        ErrorMessage = null;
+        try
+        {
+            StatusMessage = $"Merging {inputPaths.Count} PDF files...";
+            await _pdfEditor.MergeAsync(inputPaths, outputPath);
+            await OpenDocumentFromPathAsync(outputPath);
+            StatusMessage = $"Merged {inputPaths.Count} PDFs into {Path.GetFileName(outputPath)}";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "Failed to merge PDFs.";
+        }
+    }
+
+    [RelayCommand]
+    public async Task SaveActiveDocumentAsync()
+    {
+        if (ActiveDocument is null)
+        {
+            return;
+        }
+
+        ErrorMessage = null;
+        try
+        {
+            await ActiveDocument.SaveAsync();
+            StatusMessage = ActiveDocument.StatusMessage;
+            OnPropertyChanged(nameof(WindowTitle));
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "Failed to save PDF.";
+        }
+    }
+
+    [RelayCommand]
+    public async Task PrintActiveDocumentAsync()
+    {
+        if (ActiveDocument is null)
+        {
+            return;
+        }
+
+        await ActiveDocument.PrintAsync();
+        StatusMessage = ActiveDocument.StatusMessage;
     }
 
     [RelayCommand]
@@ -143,7 +201,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void CloseDocument(DocumentViewModel? document)
+    public void CloseDocument(DocumentViewModel? document)
     {
         if (document is null)
         {
@@ -167,9 +225,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         document.Dispose();
     }
-
-    [RelayCommand]
-    private void CloseActiveDocument() => CloseDocument(ActiveDocument);
 
     [RelayCommand]
     private void ToggleLeftSidebar() => IsLeftSidebarOpen = !IsLeftSidebarOpen;

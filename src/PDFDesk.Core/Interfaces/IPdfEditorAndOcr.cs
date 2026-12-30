@@ -3,14 +3,64 @@ using PDFDesk.Core.Models;
 namespace PDFDesk.Core.Interfaces;
 
 /// <summary>
-/// Abstraction for structural and content-level PDF editing (implemented in later phases).
+/// Supported image export formats for rasterized PDF pages.
+/// </summary>
+public enum PageImageExportFormat
+{
+    Png,
+    Jpeg
+}
+
+/// <summary>
+/// Describes how a page in a modified document maps to either an original source page or a newly inserted blank page,
+/// along with any annotations/content to persist onto that page.
+/// </summary>
+public sealed record PagePlanEntry(
+    int? SourcePageIndex,
+    PageRotation AddedRotation = PageRotation.Rotate0,
+    double BlankWidthPoints = 612,
+    double BlankHeightPoints = 792,
+    IReadOnlyList<PdfAnnotation>? Annotations = null);
+
+/// <summary>
+/// Abstraction for lossless structural and annotation-level PDF editing.
 /// </summary>
 public interface IPdfEditor
 {
-    Task SaveAsync(string outputPath, CancellationToken cancellationToken = default);
-    Task MergeAsync(IReadOnlyList<string> inputPaths, string outputPath, CancellationToken cancellationToken = default);
-    Task SplitAsync(string inputPath, IReadOnlyList<int> pageIndices, string outputPath, CancellationToken cancellationToken = default);
-    Task RotatePagesAsync(string inputPath, IReadOnlyList<int> pageIndices, PageRotation rotation, string outputPath, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Gets whether the external <c>qpdf</c> CLI binary is available on this system.
+    /// When unavailable, the built-in PDFium structural engine is used seamlessly.
+    /// </summary>
+    bool IsQpdfAvailable { get; }
+
+    /// <summary>
+    /// Saves a modified document according to <paramref name="pagePlan"/> (reordered, rotated, deleted, blank pages,
+    /// annotations, inserted content, and optional headers/footers/watermarks) to <paramref name="outputPath"/> with zero watermarks.
+    /// </summary>
+    Task SaveWithPagePlanAsync(
+        string sourcePath,
+        IReadOnlyList<PagePlanEntry> pagePlan,
+        string outputPath,
+        string? password = null,
+        DocumentOverlayOptions? overlayOptions = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Merges multiple PDF files in order into a single output PDF file.
+    /// </summary>
+    Task MergeAsync(
+        IReadOnlyList<string> inputPaths,
+        string outputPath,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Extracts the specified 0-based page indices from <paramref name="inputPath"/> into a new PDF file.
+    /// </summary>
+    Task SplitAsync(
+        string inputPath,
+        IReadOnlyList<int> pageIndices,
+        string outputPath,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>

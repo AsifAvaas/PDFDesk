@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PDFDesk.Core.Collections;
+using PDFDesk.Core.Commands;
 using PDFDesk.Core.Interfaces;
 using PDFDesk.Core.Models;
 using PDFDesk.Core.Services;
@@ -12,8 +13,17 @@ using PDFDesk.Desktop.Services;
 namespace PDFDesk.Desktop.ViewModels;
 
 /// <summary>
+/// Summary item displayed in the left sidebar Comments / Annotations panel.
+/// </summary>
+public sealed record AnnotationListItem(
+    PdfAnnotation Annotation,
+    PdfPageViewModel Page,
+    string HeaderText,
+    string PreviewText);
+
+/// <summary>
 /// Represents a single open PDF document tab with independent zoom, view mode, virtualized page cache,
-/// thumbnails, bookmarks, and full-text search state.
+/// thumbnails, bookmarks, search, page organizer, annotations, content insertion, and full Undo/Redo.
 /// </summary>
 public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 {
@@ -27,8 +37,9 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     private const int ThumbnailWidthPixels = 136;
 
     private readonly IPdfRenderer _renderer;
+    private readonly IPdfEditor _editor;
     private readonly CoordinateMapper _coordinateMapper;
-    private readonly LruCache<int, WriteableBitmap> _bitmapCache;
+    private readonly LruCache<Guid, WriteableBitmap> _bitmapCache;
 
     private CancellationTokenSource? _renderCts;
     private CancellationTokenSource? _searchCts;
@@ -38,79 +49,168 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     private double _lastViewportHeight = 700;
     private bool _disposed;
 
+    public CommandHistory History { get; } = new();
     public ObservableCollection<PdfPageViewModel> Pages { get; } = [];
     public ObservableCollection<PdfPageViewModel> DisplayedPages { get; } = [];
     public ObservableCollection<PdfBookmarkItem> Bookmarks { get; } = [];
+    public ObservableCollection<AnnotationListItem> AllAnnotations { get; } = [];
 
     private IReadOnlyList<TextSearchMatch> _searchMatches = [];
 
     public event Action<double>? ScrollOffsetRequested;
+    public event Action? AnnotationVisualsChanged;
 
-    [ObservableProperty]
-    private string _filePath = string.Empty;
+    [ObservableProperty] private string _filePath = string.Empty;
+    [ObservableProperty] private string _fileName = "Untitled";
+    [ObservableProperty] private int _pageCount;
+    [ObservableProperty] private int _currentPage = 1;
+    [ObservableProperty] private double _zoomLevel = 1.0;
+    [ObservableProperty] private PdfViewMode _viewMode = PdfViewMode.Continuous;
+    [ObservableProperty] private bool _invertPageColors;
+    [ObservableProperty] private bool _hasUnsavedChanges;
+    [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private string _statusMessage = string.Empty;
+    [ObservableProperty] private string? _errorMessage;
 
-    [ObservableProperty]
-    private string _fileName = "Untitled";
+    // Search
+    [ObservableProperty] private bool _isSearchOpen;
+    [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private bool _searchMatchCase;
+    [ObservableProperty] private int _activeSearchMatchIndex = -1;
+    [ObservableProperty] private string _searchStatusText = string.Empty;
 
-    [ObservableProperty]
-    private int _pageCount;
+    // Page Split
+    [ObservableProperty] private string _splitRangeText = "1";
 
-    [ObservableProperty]
-    private int _currentPage = 1;
+    // Phase 5: Annotation & Content Insertion state
+    [ObservableProperty] private AnnotationTool _activeTool = AnnotationTool.Select;
+    [ObservableProperty] private PdfColor _activeColor = PdfColor.Yellow;
+    [ObservableProperty] private double _activeStrokeWidth = 2.5;
+    [ObservableProperty] private double _activeOpacity = 1.0;
+    [ObservableProperty] private double _activeFontSize = 14.0;
+    [ObservableProperty] private string _activeStampText = "APPROVED";
 
-    [ObservableProperty]
-    private double _zoomLevel = 1.0;
+    [ObservableProperty] private PdfAnnotation? _selectedAnnotation;
+    [ObservableProperty] private PdfPageViewModel? _selectedAnnotationPage;
+    [ObservableProperty] private string _selectedAnnotationText = string.Empty;
 
-    [ObservableProperty]
-    private PdfViewMode _viewMode = PdfViewMode.Continuous;
+    // Document-wide Headers, Footers, Page Numbers & Watermark
+    [ObservableProperty] private string _headerText = string.Empty;
+    [ObservableProperty] private string _footerText = string.Empty;
+    [ObservableProperty] private bool _includePageNumbers;
+    [ObservableProperty] private string _watermarkText = string.Empty;
+    [ObservableProperty] private double _watermarkOpacity = 0.22;
 
-    [ObservableProperty]
-    private bool _invertPageColors;
-
-    [ObservableProperty]
-    private bool _isLoading;
-
-    [ObservableProperty]
-    private string _statusMessage = string.Empty;
-
-    [ObservableProperty]
-    private string? _errorMessage;
-
-    [ObservableProperty]
-    private bool _isSearchOpen;
-
-    [ObservableProperty]
-    private string _searchQuery = string.Empty;
-
-    [ObservableProperty]
-    private bool _searchMatchCase;
-
-    [ObservableProperty]
-    private int _activeSearchMatchIndex = -1;
-
-    [ObservableProperty]
-    private string _searchStatusText = string.Empty;
-
+    public string TabTitle => HasUnsavedChanges ? $"{FileName} *" : FileName;
     public string ZoomPercentageText => $"{Math.Round(ZoomLevel * 100)}%";
     public string PageCounterText => PageCount > 0 ? $"Page {CurrentPage} of {PageCount}" : "No pages";
     public bool IsContinuousMode => ViewMode == PdfViewMode.Continuous;
     public bool IsSinglePageMode => ViewMode == PdfViewMode.SinglePage;
     public bool IsTwoPageMode => ViewMode == PdfViewMode.TwoPageSpread;
     public bool HasBookmarks => Bookmarks.Count > 0;
+    public bool HasAnnotations => AllAnnotations.Count > 0;
+    public bool CanDeleteCurrentPage => Pages.Count > 1;
+    public bool CanUndo => History.CanUndo;
+    public bool CanRedo => History.CanRedo;
+    public bool HasSelectedAnnotation => SelectedAnnotation is not null;
+    public string ActiveToolLabel => $"Tool: {ActiveTool}";
     public string CurrentPageDimensionsText =>
         PageCount > 0 && CurrentPage >= 1 && CurrentPage <= Pages.Count
             ? $"{Math.Round(Pages[CurrentPage - 1].PageSize.WidthPoints)} × {Math.Round(Pages[CurrentPage - 1].PageSize.HeightPoints)} pt"
             : "—";
 
-    public DocumentViewModel(IPdfRenderer renderer, CoordinateMapper coordinateMapper, bool invertPageColors = false)
+    public DocumentViewModel(
+        IPdfRenderer renderer,
+        IPdfEditor editor,
+        CoordinateMapper coordinateMapper,
+        bool invertPageColors = false)
     {
         _renderer = renderer;
+        _editor = editor;
         _coordinateMapper = coordinateMapper;
         _invertPageColors = invertPageColors;
-        _bitmapCache = new LruCache<int, WriteableBitmap>(MaxCachedPageBitmaps, OnBitmapEvicted);
+        _bitmapCache = new LruCache<Guid, WriteableBitmap>(MaxCachedPageBitmaps, OnBitmapEvicted);
+
+        History.HistoryChanged += () =>
+        {
+            OnPropertyChanged(nameof(CanUndo));
+            OnPropertyChanged(nameof(CanRedo));
+        };
     }
 
+    partial void OnFileNameChanged(string value) => OnPropertyChanged(nameof(TabTitle));
+    partial void OnHasUnsavedChangesChanged(bool value) => OnPropertyChanged(nameof(TabTitle));
     partial void OnZoomLevelChanged(double value) => OnPropertyChanged(nameof(ZoomPercentageText));
+    partial void OnActiveToolChanged(AnnotationTool value) => OnPropertyChanged(nameof(ActiveToolLabel));
+
+    partial void OnSelectedAnnotationChanged(PdfAnnotation? value)
+    {
+        OnPropertyChanged(nameof(HasSelectedAnnotation));
+        _selectedAnnotationText = value?.Text ?? string.Empty;
+        OnPropertyChanged(nameof(SelectedAnnotationText));
+        AnnotationVisualsChanged?.Invoke();
+    }
+
+    partial void OnSelectedAnnotationTextChanged(string value)
+    {
+        if (SelectedAnnotation is not null && SelectedAnnotation.Text != value)
+        {
+            SelectedAnnotation.Text = value;
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+            RebuildAnnotationList();
+        }
+    }
+
+    partial void OnActiveStrokeWidthChanged(double value)
+    {
+        if (SelectedAnnotation is not null)
+        {
+            SelectedAnnotation.StrokeWidth = value;
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    partial void OnActiveOpacityChanged(double value)
+    {
+        if (SelectedAnnotation is not null)
+        {
+            SelectedAnnotation.Opacity = value;
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    partial void OnActiveFontSizeChanged(double value)
+    {
+        if (SelectedAnnotation is not null)
+        {
+            SelectedAnnotation.FontSize = value;
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    partial void OnHeaderTextChanged(string value) => MarkOverlayDirtyIfNotEmpty(value);
+    partial void OnFooterTextChanged(string value) => MarkOverlayDirtyIfNotEmpty(value);
+    partial void OnWatermarkTextChanged(string value) => MarkOverlayDirtyIfNotEmpty(value);
+    partial void OnIncludePageNumbersChanged(bool value)
+    {
+        if (PageCount > 0)
+        {
+            HasUnsavedChanges = true;
+        }
+    }
+
+    private void MarkOverlayDirtyIfNotEmpty(string value)
+    {
+        if (PageCount > 0 && !string.IsNullOrWhiteSpace(value))
+        {
+            HasUnsavedChanges = true;
+        }
+    }
+
     partial void OnCurrentPageChanged(int value)
     {
         OnPropertyChanged(nameof(PageCounterText));
@@ -126,6 +226,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(PageCounterText));
         OnPropertyChanged(nameof(CurrentPageDimensionsText));
+        OnPropertyChanged(nameof(CanDeleteCurrentPage));
     }
 
     partial void OnViewModeChanged(PdfViewMode value)
@@ -147,27 +248,29 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             FilePath = info.FilePath;
             FileName = info.FileName;
             PageCount = info.PageCount;
+            HasUnsavedChanges = false;
+            SplitRangeText = info.PageCount > 1 ? $"1-{info.PageCount}" : "1";
+            History.Clear();
+            SelectAnnotation(null, null);
 
-            Pages.Clear();
+            ClearPagesAndCache();
             for (var i = 0; i < info.PageCount; i++)
             {
                 var size = _renderer.GetPageSize(i);
                 var canvasSize = _coordinateMapper.GetCanvasSize(size, ZoomLevel);
-                var vm = new PdfPageViewModel(i, size, canvasSize.Width, canvasSize.Height)
+                var vm = new PdfPageViewModel(i, sourcePageIndex: i, size, canvasSize.Width, canvasSize.Height)
                 {
                     IsCurrentPage = i == 0
                 };
                 Pages.Add(vm);
             }
 
+            RebuildAnnotationList();
             CurrentPage = info.PageCount > 0 ? 1 : 0;
             RebuildDisplayedPages();
             StatusMessage = $"{FileName} ({PageCount} {(PageCount == 1 ? "page" : "pages")})";
 
-            // Load bookmarks asynchronously without blocking initial page render
             _ = LoadBookmarksAsync();
-
-            // Render only visible pages + buffer immediately
             await RenderVisibleRangeAsync();
         }
         catch (Exception ex)
@@ -181,6 +284,266 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             IsLoading = false;
         }
     }
+
+    // ── Phase 5: Annotations, Content Insertion & Undo/Redo ───────────────────
+
+    [RelayCommand]
+    public void SelectTool(string toolName)
+    {
+        if (!Enum.TryParse<AnnotationTool>(toolName, ignoreCase: true, out var tool))
+        {
+            return;
+        }
+
+        ActiveTool = tool;
+        ActiveColor = tool switch
+        {
+            AnnotationTool.Highlight or AnnotationTool.StickyNote => PdfColor.Yellow,
+            AnnotationTool.Underline or AnnotationTool.Strikethrough or AnnotationTool.Stamp => PdfColor.Red,
+            AnnotationTool.Ink or AnnotationTool.Rectangle or AnnotationTool.Ellipse or AnnotationTool.Line or AnnotationTool.Arrow => PdfColor.Blue,
+            AnnotationTool.TextBox => PdfColor.Black,
+            _ => ActiveColor
+        };
+
+        StatusMessage = tool == AnnotationTool.Select
+            ? "Select tool active — click an annotation to select or drag it."
+            : $"{tool} tool active — click or drag on any page to annotate.";
+    }
+
+    [RelayCommand]
+    public void SetColorPreset(string colorName)
+    {
+        var color = colorName.ToLowerInvariant() switch
+        {
+            "yellow" => PdfColor.Yellow,
+            "red" => PdfColor.Red,
+            "blue" => PdfColor.Blue,
+            "green" => PdfColor.Green,
+            "orange" => PdfColor.Orange,
+            "purple" => PdfColor.Purple,
+            _ => PdfColor.Black
+        };
+
+        ActiveColor = color;
+        if (SelectedAnnotation is not null)
+        {
+            SelectedAnnotation.Color = color;
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    [RelayCommand]
+    public void SetStampPreset(string stampText)
+    {
+        if (string.IsNullOrWhiteSpace(stampText))
+        {
+            return;
+        }
+
+        ActiveStampText = stampText.ToUpperInvariant();
+        if (SelectedAnnotation is { Type: AnnotationTool.Stamp })
+        {
+            SelectedAnnotation.Text = ActiveStampText;
+            SelectedAnnotationText = ActiveStampText;
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+            RebuildAnnotationList();
+        }
+    }
+
+    public void SelectAnnotation(PdfAnnotation? annotation, PdfPageViewModel? page)
+    {
+        SelectedAnnotationPage = page;
+        SelectedAnnotation = annotation;
+
+        if (annotation is not null)
+        {
+            ActiveColor = annotation.Color;
+            ActiveStrokeWidth = annotation.StrokeWidth;
+            ActiveOpacity = annotation.Opacity;
+            ActiveFontSize = annotation.FontSize;
+        }
+    }
+
+    public void AddAnnotationWithUndo(PdfPageViewModel page, PdfAnnotation annotation)
+    {
+        History.Execute(new DelegateCommandAction(
+            $"Add {annotation.Type}",
+            execute: () =>
+            {
+                if (!page.Annotations.Contains(annotation))
+                {
+                    page.Annotations.Add(annotation);
+                }
+
+                HasUnsavedChanges = true;
+                page.NotifyAnnotationsVisualChanged();
+                RebuildAnnotationList();
+                StatusMessage = $"Added {annotation.Type} on page {page.PageNumber}";
+            },
+            undo: () =>
+            {
+                page.Annotations.Remove(annotation);
+                if (ReferenceEquals(SelectedAnnotation, annotation))
+                {
+                    SelectAnnotation(null, null);
+                }
+
+                HasUnsavedChanges = true;
+                page.NotifyAnnotationsVisualChanged();
+                RebuildAnnotationList();
+                StatusMessage = $"Undid {annotation.Type}";
+            }));
+    }
+
+    public void RecordAnnotationMoveWithUndo(
+        PdfPageViewModel page,
+        PdfAnnotation annotation,
+        Rect2D oldBounds,
+        List<Point2D> oldPoints,
+        Rect2D newBounds,
+        List<Point2D> newPoints)
+    {
+        History.Execute(new DelegateCommandAction(
+            $"Move {annotation.Type}",
+            execute: () =>
+            {
+                annotation.PdfBounds = newBounds;
+                annotation.PdfPoints.Clear();
+                annotation.PdfPoints.AddRange(newPoints);
+                HasUnsavedChanges = true;
+                page.NotifyAnnotationsVisualChanged();
+            },
+            undo: () =>
+            {
+                annotation.PdfBounds = oldBounds;
+                annotation.PdfPoints.Clear();
+                annotation.PdfPoints.AddRange(oldPoints);
+                HasUnsavedChanges = true;
+                page.NotifyAnnotationsVisualChanged();
+            }));
+    }
+
+    [RelayCommand]
+    public void DeleteSelectedAnnotation()
+    {
+        if (SelectedAnnotation is null || SelectedAnnotationPage is null)
+        {
+            return;
+        }
+
+        var page = SelectedAnnotationPage;
+        var target = SelectedAnnotation;
+
+        History.Execute(new DelegateCommandAction(
+            $"Delete {target.Type}",
+            execute: () =>
+            {
+                page.Annotations.Remove(target);
+                SelectAnnotation(null, null);
+                HasUnsavedChanges = true;
+                page.NotifyAnnotationsVisualChanged();
+                RebuildAnnotationList();
+                StatusMessage = $"Deleted {target.Type}";
+            },
+            undo: () =>
+            {
+                if (!page.Annotations.Contains(target))
+                {
+                    page.Annotations.Add(target);
+                }
+
+                SelectAnnotation(target, page);
+                HasUnsavedChanges = true;
+                page.NotifyAnnotationsVisualChanged();
+                RebuildAnnotationList();
+            }));
+    }
+
+    public void InsertImageOnCurrentPage(string imagePath)
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        var (pixels, pxW, pxH) = ImageLoaderService.LoadImageAsBgra(imagePath);
+
+        const double targetWidthPt = 200.0;
+        var aspect = pxH / Math.Max(1.0, (double)pxW);
+        var targetHeightPt = targetWidthPt * aspect;
+        var x = Math.Max(36, (page.PageSize.WidthPoints - targetWidthPt) / 2.0);
+        var y = Math.Max(36, (page.PageSize.HeightPoints - targetHeightPt) / 2.0);
+
+        var imgAnnot = new PdfAnnotation
+        {
+            Type = AnnotationTool.Image,
+            PdfBounds = new Rect2D(x, y, targetWidthPt, targetHeightPt),
+            Text = Path.GetFileName(imagePath),
+            ImageBgraPixels = pixels,
+            ImagePixelWidth = pxW,
+            ImagePixelHeight = pxH
+        };
+
+        AddAnnotationWithUndo(page, imgAnnot);
+        SelectAnnotation(imgAnnot, page);
+        ActiveTool = AnnotationTool.Select;
+    }
+
+    [RelayCommand]
+    public void Undo()
+    {
+        if (History.Undo())
+        {
+            AnnotationVisualsChanged?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    public void Redo()
+    {
+        if (History.Redo())
+        {
+            AnnotationVisualsChanged?.Invoke();
+        }
+    }
+
+    private void RebuildAnnotationList()
+    {
+        AllAnnotations.Clear();
+        foreach (var page in Pages)
+        {
+            foreach (var annot in page.Annotations)
+            {
+                var preview = !string.IsNullOrWhiteSpace(annot.Text)
+                    ? annot.Text
+                    : $"{annot.Type} ({annot.Color.ToHex()})";
+                AllAnnotations.Add(new AnnotationListItem(
+                    annot,
+                    page,
+                    $"Page {page.PageNumber} • {annot.Type}",
+                    preview));
+            }
+        }
+
+        OnPropertyChanged(nameof(HasAnnotations));
+    }
+
+    public DocumentOverlayOptions? BuildOverlayOptions()
+    {
+        var opts = new DocumentOverlayOptions(
+            HeaderText: string.IsNullOrWhiteSpace(HeaderText) ? null : HeaderText,
+            FooterText: string.IsNullOrWhiteSpace(FooterText) ? null : FooterText,
+            IncludePageNumbers: IncludePageNumbers,
+            WatermarkText: string.IsNullOrWhiteSpace(WatermarkText) ? null : WatermarkText,
+            WatermarkOpacity: WatermarkOpacity);
+
+        return opts.HasAnyOverlay ? opts : null;
+    }
+
+    // ── Viewport, Page Management, Save/Export/Print ──────────────────────────
 
     public void UpdateViewportMetrics(double scrollOffsetY, double viewportWidth, double viewportHeight)
     {
@@ -217,13 +580,353 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    public Task ZoomInAsync() => SetZoomAsync(ZoomLevel + ZoomStep);
+    public Task RotateCurrentPageCwAsync() => RotateCurrentPageAsync(PageRotation.Rotate90);
 
     [RelayCommand]
-    public Task ZoomOutAsync() => SetZoomAsync(ZoomLevel - ZoomStep);
+    public Task RotateCurrentPageCcwAsync() => RotateCurrentPageAsync(PageRotation.Rotate270);
 
     [RelayCommand]
-    public Task ResetZoomAsync() => SetZoomAsync(1.0);
+    public Task RotateCurrentPage180Async() => RotateCurrentPageAsync(PageRotation.Rotate180);
+
+    public async Task RotateCurrentPageAsync(PageRotation delta)
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        var idx = Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1);
+        var page = Pages[idx];
+        var oldRotation = page.PageSize.Rotation;
+        var newRotation = (PageRotation)(((int)oldRotation + (int)delta) % 360);
+
+        History.Execute(new DelegateCommandAction(
+            $"Rotate page {page.PageNumber}",
+            execute: () => ApplyPageRotation(page, newRotation),
+            undo: () => ApplyPageRotation(page, oldRotation)));
+
+        await RenderVisibleRangeAsync();
+    }
+
+    private void ApplyPageRotation(PdfPageViewModel page, PageRotation rotation)
+    {
+        page.PageSize = page.PageSize with { Rotation = rotation };
+        var canvasSize = _coordinateMapper.GetCanvasSize(page.PageSize, ZoomLevel);
+        page.DisplayWidth = canvasSize.Width;
+        page.DisplayHeight = canvasSize.Height;
+
+        _bitmapCache.Remove(page.CacheId);
+        page.ClearImageReference();
+        page.InvalidateThumbnail();
+        HasUnsavedChanges = true;
+        StatusMessage = $"Rotated page {page.PageNumber} to {(int)rotation}° (unsaved)";
+        _ = RenderVisibleRangeAsync();
+    }
+
+    [RelayCommand]
+    public async Task DeleteCurrentPageAsync()
+    {
+        if (Pages.Count <= 1)
+        {
+            StatusMessage = "Cannot delete the last remaining page.";
+            return;
+        }
+
+        var idx = Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1);
+        var page = Pages[idx];
+
+        History.Execute(new DelegateCommandAction(
+            $"Delete page {idx + 1}",
+            execute: () =>
+            {
+                Pages.RemoveAt(idx);
+                ReindexPages();
+                PageCount = Pages.Count;
+                CurrentPage = Math.Clamp(idx + 1, 1, Pages.Count);
+                HasUnsavedChanges = true;
+                RebuildDisplayedPages();
+                RebuildAnnotationList();
+                StatusMessage = $"Deleted page {idx + 1} ({PageCount} pages remaining, unsaved)";
+            },
+            undo: () =>
+            {
+                Pages.Insert(Math.Clamp(idx, 0, Pages.Count), page);
+                ReindexPages();
+                PageCount = Pages.Count;
+                CurrentPage = idx + 1;
+                HasUnsavedChanges = true;
+                RebuildDisplayedPages();
+                RebuildAnnotationList();
+                _ = RenderVisibleRangeAsync();
+            }));
+
+        await RenderVisibleRangeAsync();
+    }
+
+    [RelayCommand]
+    public async Task InsertBlankPageAfterCurrentAsync()
+    {
+        var insertAt = Pages.Count > 0 ? Math.Clamp(CurrentPage, 0, Pages.Count) : 0;
+        var referenceSize = Pages.Count > 0
+            ? Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)].PageSize with { Rotation = PageRotation.Rotate0 }
+            : new PdfPageSize(612, 792);
+
+        var canvasSize = _coordinateMapper.GetCanvasSize(referenceSize, ZoomLevel);
+        var blankVm = new PdfPageViewModel(insertAt, sourcePageIndex: null, referenceSize, canvasSize.Width, canvasSize.Height);
+
+        History.Execute(new DelegateCommandAction(
+            "Insert blank page",
+            execute: () =>
+            {
+                Pages.Insert(Math.Clamp(insertAt, 0, Pages.Count), blankVm);
+                ReindexPages();
+                PageCount = Pages.Count;
+                HasUnsavedChanges = true;
+                RebuildDisplayedPages();
+                StatusMessage = $"Inserted blank page at page {insertAt + 1} (unsaved)";
+            },
+            undo: () =>
+            {
+                Pages.Remove(blankVm);
+                ReindexPages();
+                PageCount = Pages.Count;
+                CurrentPage = Math.Clamp(CurrentPage, 1, Math.Max(1, Pages.Count));
+                HasUnsavedChanges = true;
+                RebuildDisplayedPages();
+            }));
+
+        await JumpToPageAsync(insertAt);
+    }
+
+    [RelayCommand]
+    public Task MoveCurrentPageUpAsync()
+    {
+        var idx = Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1);
+        return idx > 0 ? MovePageAsync(idx, idx - 1) : Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    public Task MoveCurrentPageDownAsync()
+    {
+        var idx = Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1);
+        return idx < Pages.Count - 1 ? MovePageAsync(idx, idx + 1) : Task.CompletedTask;
+    }
+
+    public async Task MovePageAsync(int fromIndex, int toIndex)
+    {
+        if (fromIndex < 0 || fromIndex >= Pages.Count || toIndex < 0 || toIndex >= Pages.Count || fromIndex == toIndex)
+        {
+            return;
+        }
+
+        History.Execute(new DelegateCommandAction(
+            $"Move page {fromIndex + 1} to {toIndex + 1}",
+            execute: () =>
+            {
+                Pages.Move(fromIndex, toIndex);
+                ReindexPages();
+                CurrentPage = toIndex + 1;
+                HasUnsavedChanges = true;
+                RebuildDisplayedPages();
+                RebuildAnnotationList();
+                StatusMessage = $"Moved page {fromIndex + 1} → {toIndex + 1} (unsaved)";
+            },
+            undo: () =>
+            {
+                Pages.Move(toIndex, fromIndex);
+                ReindexPages();
+                CurrentPage = fromIndex + 1;
+                HasUnsavedChanges = true;
+                RebuildDisplayedPages();
+                RebuildAnnotationList();
+            }));
+
+        await RenderVisibleRangeAsync();
+    }
+
+    public IReadOnlyList<PagePlanEntry> BuildPagePlan() =>
+        Pages.Select(p => new PagePlanEntry(
+            SourcePageIndex: p.SourcePageIndex,
+            AddedRotation: p.PageSize.Rotation,
+            BlankWidthPoints: p.PageSize.WidthPoints,
+            BlankHeightPoints: p.PageSize.HeightPoints,
+            Annotations: p.Annotations.Count > 0 ? p.Annotations.ToList() : null)).ToList();
+
+    public Task SaveAsync() => SaveAsAsync(FilePath);
+
+    public async Task SaveAsAsync(string outputPath)
+    {
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            return;
+        }
+
+        ErrorMessage = null;
+        IsLoading = true;
+        StatusMessage = $"Saving {Path.GetFileName(outputPath)}...";
+
+        try
+        {
+            var plan = BuildPagePlan();
+            var overlays = BuildOverlayOptions();
+            var previousPage = CurrentPage;
+            var sourcePath = FilePath;
+
+            var isOverwriteSelf = string.Equals(
+                Path.GetFullPath(sourcePath),
+                Path.GetFullPath(outputPath),
+                StringComparison.OrdinalIgnoreCase);
+
+            if (isOverwriteSelf)
+            {
+                _renderCts?.Cancel();
+                _renderer.CloseDocument();
+            }
+
+            await _editor.SaveWithPagePlanAsync(sourcePath, plan, outputPath, password: null, overlayOptions: overlays);
+
+            // Reset document-wide overlay inputs once baked into the saved PDF
+            HeaderText = string.Empty;
+            FooterText = string.Empty;
+            IncludePageNumbers = false;
+            WatermarkText = string.Empty;
+
+            await LoadAsync(outputPath);
+            await JumpToPageAsync(Math.Clamp(previousPage - 1, 0, Math.Max(0, PageCount - 1)));
+            StatusMessage = $"Saved {Path.GetFileName(outputPath)} (watermark-free)";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "Failed to save PDF.";
+            throw;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public async Task ExtractPagesAsync(string rangeExpression, string outputPath)
+    {
+        ErrorMessage = null;
+        var indices = PageRangeParser.Parse(rangeExpression, PageCount);
+        var plan = indices.Select(i =>
+        {
+            var p = Pages[i];
+            return new PagePlanEntry(
+                p.SourcePageIndex,
+                p.PageSize.Rotation,
+                p.PageSize.WidthPoints,
+                p.PageSize.HeightPoints,
+                p.Annotations.Count > 0 ? p.Annotations.ToList() : null);
+        }).ToList();
+
+        IsLoading = true;
+        StatusMessage = $"Extracting {plan.Count} {(plan.Count == 1 ? "page" : "pages")}...";
+
+        try
+        {
+            await _editor.SaveWithPagePlanAsync(FilePath, plan, outputPath);
+            StatusMessage = $"Extracted {plan.Count} {(plan.Count == 1 ? "page" : "pages")} to {Path.GetFileName(outputPath)}";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "Failed to extract pages.";
+            throw;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public async Task ExportCurrentPageAsImageAsync(string outputPath, PageImageExportFormat format, double dpi = 150.0)
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        IsLoading = true;
+        StatusMessage = $"Exporting page {page.PageNumber} as {format}...";
+
+        try
+        {
+            var rendered = await RenderSinglePageForExportAsync(page, dpi);
+            await Task.Run(() => ImageExportService.SaveRenderedPage(rendered, outputPath, format));
+            StatusMessage = $"Exported page {page.PageNumber} to {Path.GetFileName(outputPath)}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public async Task ExportAllPagesAsImagesAsync(string outputFolder, PageImageExportFormat format, double dpi = 150.0)
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(outputFolder);
+        var ext = format == PageImageExportFormat.Jpeg ? "jpg" : "png";
+        var baseName = Path.GetFileNameWithoutExtension(FileName);
+
+        IsLoading = true;
+        try
+        {
+            for (var i = 0; i < Pages.Count; i++)
+            {
+                var page = Pages[i];
+                StatusMessage = $"Exporting page {i + 1} of {Pages.Count} as {format}...";
+                var rendered = await RenderSinglePageForExportAsync(page, dpi);
+                var filePath = Path.Combine(outputFolder, $"{baseName}_page_{i + 1:D3}.{ext}");
+                await Task.Run(() => ImageExportService.SaveRenderedPage(rendered, filePath, format));
+            }
+
+            StatusMessage = $"Exported {Pages.Count} pages to {outputFolder}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public async Task PrintAsync()
+    {
+        if (string.IsNullOrWhiteSpace(FilePath))
+        {
+            return;
+        }
+
+        ErrorMessage = null;
+        try
+        {
+            var pathToPrint = FilePath;
+            if (HasUnsavedChanges)
+            {
+                var tempPrintPdf = Path.Combine(Path.GetTempPath(), $"PDFDesk_Print_{Guid.NewGuid():N}.pdf");
+                await _editor.SaveWithPagePlanAsync(FilePath, BuildPagePlan(), tempPrintPdf, overlayOptions: BuildOverlayOptions());
+                pathToPrint = tempPrintPdf;
+            }
+
+            PrintService.PrintPdfFile(pathToPrint);
+            StatusMessage = $"Sent {FileName} to OS print handler.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Printing failed: {ex.Message}";
+            StatusMessage = "Printing failed.";
+        }
+    }
+
+    [RelayCommand] public Task ZoomInAsync() => SetZoomAsync(ZoomLevel + ZoomStep);
+    [RelayCommand] public Task ZoomOutAsync() => SetZoomAsync(ZoomLevel - ZoomStep);
+    [RelayCommand] public Task ResetZoomAsync() => SetZoomAsync(1.0);
 
     [RelayCommand]
     public Task FitToWidthAsync()
@@ -261,9 +964,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             availableWidth = (availableWidth - 16) / 2.0;
         }
 
-        var zoomW = availableWidth / baseSize.Width;
-        var zoomH = availableHeight / baseSize.Height;
-        return SetZoomAsync(Math.Min(zoomW, zoomH));
+        return SetZoomAsync(Math.Min(availableWidth / baseSize.Width, availableHeight / baseSize.Height));
     }
 
     public async Task SetZoomAsync(double targetZoom)
@@ -284,6 +985,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 
         RebuildSearchHighlights();
         InvalidateRenderedBitmaps();
+        AnnotationVisualsChanged?.Invoke();
         await RenderVisibleRangeAsync();
     }
 
@@ -348,11 +1050,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         await RenderVisibleRangeAsync();
     }
 
-    [RelayCommand]
-    public void OpenSearch()
-    {
-        IsSearchOpen = true;
-    }
+    [RelayCommand] public void OpenSearch() => IsSearchOpen = true;
 
     [RelayCommand]
     public void CloseSearch()
@@ -404,11 +1102,10 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             ActiveSearchMatchIndex = 0;
             SearchStatusText = $"1 of {matches.Count}";
             RebuildSearchHighlights();
-            await JumpToPageAsync(matches[0].PageIndex);
+            await JumpToSourcePageAsync(matches[0].PageIndex);
         }
         catch (OperationCanceledException)
         {
-            // Ignore superseded searches
         }
     }
 
@@ -423,7 +1120,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         ActiveSearchMatchIndex = (ActiveSearchMatchIndex + 1) % _searchMatches.Count;
         SearchStatusText = $"{ActiveSearchMatchIndex + 1} of {_searchMatches.Count}";
         RebuildSearchHighlights();
-        await JumpToPageAsync(_searchMatches[ActiveSearchMatchIndex].PageIndex);
+        await JumpToSourcePageAsync(_searchMatches[ActiveSearchMatchIndex].PageIndex);
     }
 
     [RelayCommand]
@@ -437,7 +1134,21 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         ActiveSearchMatchIndex = (ActiveSearchMatchIndex - 1 + _searchMatches.Count) % _searchMatches.Count;
         SearchStatusText = $"{ActiveSearchMatchIndex + 1} of {_searchMatches.Count}";
         RebuildSearchHighlights();
-        await JumpToPageAsync(_searchMatches[ActiveSearchMatchIndex].PageIndex);
+        await JumpToSourcePageAsync(_searchMatches[ActiveSearchMatchIndex].PageIndex);
+    }
+
+    private Task JumpToSourcePageAsync(int sourcePageIndex)
+    {
+        var matchPage = Pages.FirstOrDefault(p => p.SourcePageIndex == sourcePageIndex);
+        return matchPage is not null ? JumpToPageAsync(matchPage.PageIndex) : Task.CompletedTask;
+    }
+
+    private void ReindexPages()
+    {
+        for (var i = 0; i < Pages.Count; i++)
+        {
+            Pages[i].PageIndex = i;
+        }
     }
 
     private void RebuildDisplayedPages()
@@ -473,6 +1184,17 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private async Task<RenderedPageBitmap> RenderSinglePageForExportAsync(PdfPageViewModel pageVm, double dpi)
+    {
+        var (pxW, pxH) = _coordinateMapper.GetPixelSize(pageVm.PageSize, zoom: 1.0, dpi: dpi);
+        if (pageVm.IsBlankPage)
+        {
+            return CreateBlankBitmap(pxW, pxH);
+        }
+
+        return await _renderer.RenderPageAsync(pageVm.SourcePageIndex!.Value, pxW, pxH, pageVm.PageSize.Rotation);
+    }
+
     private async Task RenderVisibleRangeAsync()
     {
         if (_disposed || Pages.Count == 0)
@@ -502,12 +1224,14 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
                 }
 
                 var (pxW, pxH) = _coordinateMapper.GetPixelSize(pageVm.PageSize, ZoomLevel);
-                var rendered = await _renderer.RenderPageAsync(
-                    pageVm.PageIndex,
-                    pxW,
-                    pxH,
-                    pageVm.PageSize.Rotation,
-                    token);
+                var rendered = pageVm.IsBlankPage
+                    ? CreateBlankBitmap(pxW, pxH)
+                    : await _renderer.RenderPageAsync(
+                        pageVm.SourcePageIndex!.Value,
+                        pxW,
+                        pxH,
+                        pageVm.PageSize.Rotation,
+                        token);
 
                 token.ThrowIfCancellationRequested();
 
@@ -520,11 +1244,10 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 
                     var bitmap = BitmapConverter.ToWriteableBitmap(rendered, InvertPageColors);
                     pageVm.SetImage(bitmap, generation);
-                    _bitmapCache.Set(pageVm.PageIndex, bitmap);
+                    _bitmapCache.Set(pageVm.CacheId, bitmap);
                 });
             }
 
-            // Lazily render thumbnails for nearby pages
             var thumbStart = Math.Max(0, startIdx - 4);
             var thumbEnd = Math.Min(Pages.Count - 1, endIdx + 8);
             for (var i = thumbStart; i <= thumbEnd; i++)
@@ -536,14 +1259,18 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
                     continue;
                 }
 
-                var aspect = pageVm.PageSize.HeightPoints / Math.Max(1.0, pageVm.PageSize.WidthPoints);
+                var canvasAt1 = _coordinateMapper.GetCanvasSize(pageVm.PageSize, zoom: 1.0);
+                var aspect = canvasAt1.Height / Math.Max(1.0, canvasAt1.Width);
                 var thumbH = Math.Max(1, (int)Math.Round(ThumbnailWidthPixels * aspect));
-                var thumbRendered = await _renderer.RenderPageAsync(
-                    pageVm.PageIndex,
-                    ThumbnailWidthPixels,
-                    thumbH,
-                    pageVm.PageSize.Rotation,
-                    token);
+
+                var thumbRendered = pageVm.IsBlankPage
+                    ? CreateBlankBitmap(ThumbnailWidthPixels, thumbH)
+                    : await _renderer.RenderPageAsync(
+                        pageVm.SourcePageIndex!.Value,
+                        ThumbnailWidthPixels,
+                        thumbH,
+                        pageVm.PageSize.Rotation,
+                        token);
 
                 token.ThrowIfCancellationRequested();
 
@@ -558,12 +1285,19 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Expected during rapid scrolling or zooming
         }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
         }
+    }
+
+    private static RenderedPageBitmap CreateBlankBitmap(int width, int height)
+    {
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        Array.Fill(pixels, (byte)255);
+        return new RenderedPageBitmap(width, height, stride, pixels);
     }
 
     private (int StartIndex, int EndIndex) GetTargetRenderRange()
@@ -639,7 +1373,6 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         }
         catch
         {
-            // Non-fatal if bookmarks fail to parse
         }
     }
 
@@ -654,14 +1387,13 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         for (var i = 0; i < _searchMatches.Count; i++)
         {
             var match = _searchMatches[i];
-            if (match.PageIndex < 0 || match.PageIndex >= Pages.Count)
+            var pageVm = Pages.FirstOrDefault(p => p.SourcePageIndex == match.PageIndex);
+            if (pageVm is null)
             {
                 continue;
             }
 
-            var pageVm = Pages[match.PageIndex];
             var isActive = i == ActiveSearchMatchIndex;
-
             foreach (var pdfRect in match.PdfRects)
             {
                 var canvasRect = _coordinateMapper.PdfRectToCanvas(pdfRect, pageVm.PageSize, ZoomLevel);
@@ -696,13 +1428,29 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         _bitmapCache.Clear();
     }
 
-    private void OnBitmapEvicted(int pageIndex, WriteableBitmap evictedBitmap)
+    private void ClearPagesAndCache()
+    {
+        _renderGeneration++;
+        _renderCts?.Cancel();
+
+        foreach (var page in Pages)
+        {
+            page.Dispose();
+        }
+
+        Pages.Clear();
+        DisplayedPages.Clear();
+        _bitmapCache.Clear();
+    }
+
+    private void OnBitmapEvicted(Guid cacheId, WriteableBitmap evictedBitmap)
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (pageIndex >= 0 && pageIndex < Pages.Count && ReferenceEquals(Pages[pageIndex].Image, evictedBitmap))
+            var page = Pages.FirstOrDefault(p => p.CacheId == cacheId);
+            if (page is not null && ReferenceEquals(page.Image, evictedBitmap))
             {
-                Pages[pageIndex].ClearImageReference();
+                page.ClearImageReference();
             }
 
             evictedBitmap.Dispose();
@@ -722,14 +1470,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         _searchCts?.Cancel();
         _searchCts?.Dispose();
 
-        foreach (var page in Pages)
-        {
-            page.Dispose();
-        }
-
-        Pages.Clear();
-        DisplayedPages.Clear();
-        _bitmapCache.Clear();
+        ClearPagesAndCache();
         _renderer.Dispose();
     }
 }

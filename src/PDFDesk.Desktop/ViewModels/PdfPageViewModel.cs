@@ -12,15 +12,26 @@ public sealed record SearchHighlightRect(double X, double Y, double Width, doubl
 
 /// <summary>
 /// Represents a single PDF page inside a document tab, including virtualized full-page bitmap,
-/// thumbnail preview, and search match highlight overlays.
+/// thumbnail preview, structural editing metadata, annotations, and search highlights.
 /// </summary>
 public sealed partial class PdfPageViewModel : ViewModelBase, IDisposable
 {
-    public int PageIndex { get; }
-    public int PageNumber => PageIndex + 1;
-    public PdfPageSize PageSize { get; }
+    public Guid CacheId { get; } = Guid.NewGuid();
+    public int? SourcePageIndex { get; }
+    public bool IsBlankPage => SourcePageIndex is null;
 
     public ObservableCollection<SearchHighlightRect> SearchHighlights { get; } = [];
+    public ObservableCollection<PdfAnnotation> Annotations { get; } = [];
+
+    public event Action? AnnotationsVisualInvalidated;
+
+    [ObservableProperty]
+    private int _pageIndex;
+
+    public int PageNumber => PageIndex + 1;
+
+    [ObservableProperty]
+    private PdfPageSize _pageSize;
 
     [ObservableProperty]
     private double _displayWidth;
@@ -40,13 +51,23 @@ public sealed partial class PdfPageViewModel : ViewModelBase, IDisposable
     public int RenderedGeneration { get; set; } = -1;
     public bool ThumbnailLoaded { get; set; }
 
-    public PdfPageViewModel(int pageIndex, PdfPageSize pageSize, double displayWidth, double displayHeight)
+    public PdfPageViewModel(
+        int pageIndex,
+        int? sourcePageIndex,
+        PdfPageSize pageSize,
+        double displayWidth,
+        double displayHeight)
     {
-        PageIndex = pageIndex;
-        PageSize = pageSize;
+        _pageIndex = pageIndex;
+        SourcePageIndex = sourcePageIndex;
+        _pageSize = pageSize;
         _displayWidth = displayWidth;
         _displayHeight = displayHeight;
     }
+
+    partial void OnPageIndexChanged(int value) => OnPropertyChanged(nameof(PageNumber));
+
+    public void NotifyAnnotationsVisualChanged() => AnnotationsVisualInvalidated?.Invoke();
 
     public void SetImage(WriteableBitmap bitmap, int generation)
     {
@@ -68,14 +89,18 @@ public sealed partial class PdfPageViewModel : ViewModelBase, IDisposable
         old?.Dispose();
     }
 
+    public void InvalidateThumbnail()
+    {
+        ThumbnailLoaded = false;
+        var old = ThumbnailImage;
+        ThumbnailImage = null;
+        old?.Dispose();
+    }
+
     public void Dispose()
     {
         Image = null;
         RenderedGeneration = -1;
-
-        var oldThumb = ThumbnailImage;
-        ThumbnailImage = null;
-        ThumbnailLoaded = false;
-        oldThumb?.Dispose();
+        InvalidateThumbnail();
     }
 }
