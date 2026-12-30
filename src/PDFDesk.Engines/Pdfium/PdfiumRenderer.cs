@@ -18,6 +18,8 @@ public sealed class PdfiumRenderer : IPdfRenderer
     private const ulong WhiteBackgroundArgb = 0xFFFFFFFF;
     private const ulong FindFlagMatchCase = 0x00000001;
     private const int MaxBookmarkDepth = 16;
+    private const int AnnotSubtypeWidget = 20;
+    private const int FormFieldFlagMultiline = 1 << 12;
 
     private FpdfDocumentT? _document;
     private int _pageCount;
@@ -317,6 +319,167 @@ public sealed class PdfiumRenderer : IPdfRenderer
 
             return results;
         }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<PdfFormField>> GetFormFieldsAsync(
+        int pageIndex,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return Task.Run<IReadOnlyList<PdfFormField>>(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            lock (PdfiumEngineInitializer.NativeLock)
+            {
+                EnsureDocumentOpen();
+                ValidatePageIndex(pageIndex);
+
+                var fields = new List<PdfFormField>();
+                var formInfo = new FPDF_FORMFILLINFO { Version = 1 };
+                var formHandle = fpdf_formfill.FPDFDOC_InitFormFillEnvironment(_document!, formInfo);
+                var page = fpdfview.FPDF_LoadPage(_document!, pageIndex);
+
+                if (page is null || page.__Instance == IntPtr.Zero)
+                {
+                    if (formHandle is not null && formHandle.__Instance != IntPtr.Zero)
+                    {
+                        fpdf_formfill.FPDFDOC_ExitFormFillEnvironment(formHandle);
+                    }
+                    return fields;
+                }
+
+                try
+                {
+                    var annotCount = fpdf_annot.FPDFPageGetAnnotCount(page);
+                    for (var i = 0; i < annotCount; i++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        var annot = fpdf_annot.FPDFPageGetAnnot(page, i);
+                        if (annot is null || annot.__Instance == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            if (fpdf_annot.FPDFAnnotGetSubtype(annot) != AnnotSubtypeWidget)
+                            {
+                                continue;
+                            }
+
+                            var rawType = fpdf_annot.FPDFAnnotGetFormFieldType(formHandle, annot);
+                            var fieldType = Enum.IsDefined(typeof(PdfFormFieldType), rawType)
+                                ? (PdfFormFieldType)rawType
+                                : PdfFormFieldType.Unknown;
+
+                            if (fieldType is PdfFormFieldType.Unknown or PdfFormFieldType.PushButton)
+                            {
+                                continue;
+                            }
+
+                            var rect = new FS_RECTF_();
+                            if (fpdf_annot.FPDFAnnotGetRect(annot, rect) == 0)
+                            {
+                                continue;
+                            }
+
+                            var width = Math.Max(0, rect.Right - rect.Left);
+                            var height = Math.Max(0, rect.Top - rect.Bottom);
+                            if (width <= 0 || height <= 0)
+                            {
+                                continue;
+                            }
+
+                            var name = ReadFormStringUnsafe((ref ushort buf, ulong len) =>
+                                fpdf_annot.FPDFAnnotGetFormFieldName(formHandle, annot, ref buf, len));
+
+                            var value = ReadFormStringUnsafe((ref ushort buf, ulong len) =>
+                                fpdf_annot.FPDFAnnotGetFormFieldValue(formHandle, annot, ref buf, len));
+
+                            var flags = fpdf_annot.FPDFAnnotGetFormFieldFlags(formHandle, annot);
+                            var isMultiline = (flags & FormFieldFlagMultiline) != 0;
+                            var isChecked = fieldType is PdfFormFieldType.CheckBox or PdfFormFieldType.RadioButton &&
+                                            fpdf_annot.FPDFAnnotIsChecked(formHandle, annot) != 0;
+
+                            var options = new List<string>();
+                            if (fieldType is PdfFormFieldType.ComboBox or PdfFormFieldType.ListBox)
+                            {
+                                var optCount = fpdf_annot.FPDFAnnotGetOptionCount(formHandle, annot);
+                                for (var o = 0; o < optCount; o++)
+                                {
+                                    var optIdx = o;
+                                    var label = ReadFormStringUnsafe((ref ushort buf, ulong len) =>
+                                        fpdf_annot.FPDFAnnotGetOptionLabel(formHandle, annot, optIdx, ref buf, len));
+                                    if (!string.IsNullOrEmpty(label))
+                                    {
+                                        options.Add(label);
+                                    }
+                                }
+                            }
+
+                            fields.Add(new PdfFormField
+                            {
+                                PageIndex = pageIndex,
+                                AnnotIndex = i,
+                                Name = name,
+                                FieldType = fieldType,
+                                PdfBounds = new Rect2D(rect.Left, rect.Bottom, width, height),
+                                IsMultiline = isMultiline,
+                                Value = value,
+                                IsChecked = isChecked,
+                                Options = options
+                            });
+                        }
+                        finally
+                        {
+                            fpdf_annot.FPDFPageCloseAnnot(annot);
+                        }
+                    }
+                }
+                finally
+                {
+                    fpdfview.FPDF_ClosePage(page);
+                    if (formHandle is not null && formHandle.__Instance != IntPtr.Zero)
+                    {
+                        fpdf_formfill.FPDFDOC_ExitFormFillEnvironment(formHandle);
+                    }
+                }
+
+                return fields;
+            }
+        }, cancellationToken);
+    }
+
+    private delegate ulong PdfiumUtf16Reader(ref ushort buffer, ulong byteLength);
+
+    private static string ReadFormStringUnsafe(PdfiumUtf16Reader reader)
+    {
+        ushort dummy = 0;
+        var byteLen = reader(ref dummy, 0);
+        if (byteLen <= 2)
+        {
+            return string.Empty;
+        }
+
+        var charCount = (int)(byteLen / 2);
+        var buf = new ushort[charCount];
+        reader(ref buf[0], byteLen);
+
+        var sb = new StringBuilder(charCount);
+        for (var i = 0; i < charCount - 1; i++)
+        {
+            if (buf[i] == 0)
+            {
+                break;
+            }
+
+            sb.Append((char)buf[i]);
+        }
+
+        return sb.ToString();
     }
 
     public void CloseDocument()

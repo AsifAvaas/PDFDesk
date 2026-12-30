@@ -46,6 +46,13 @@ public interface IPdfRenderer : IDisposable
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Extracts interactive AcroForm fields for the specified 0-based page index.
+    /// </summary>
+    Task<IReadOnlyList<PdfFormField>> GetFormFieldsAsync(
+        int pageIndex,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Closes the currently open document, if any.
     /// </summary>
     void CloseDocument();

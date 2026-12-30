@@ -105,8 +105,10 @@ public sealed class PdfStructuralEditor : IPdfEditor
                                 fpdfview.FPDF_ClosePage(blankPage);
                             }
 
-                            // Persist annotations, inserted content, and document overlays (headers/footers/watermarks)
-                            if (entry.Annotations is { Count: > 0 } || overlayOptions is { HasAnyOverlay: true })
+                            // Persist annotations, form fields, inserted content, and document overlays
+                            if (entry.Annotations is { Count: > 0 } ||
+                                entry.FormFields is { Count: > 0 } ||
+                                overlayOptions is { HasAnyOverlay: true })
                             {
                                 var destPage = fpdfview.FPDF_LoadPage(destDoc, destIndex);
                                 if (destPage is not null && destPage.__Instance != IntPtr.Zero)
@@ -119,7 +121,9 @@ public sealed class PdfStructuralEditor : IPdfEditor
                                             pageNumberOneBased: destIndex + 1,
                                             totalPages: pagePlan.Count,
                                             entry.Annotations,
-                                            overlayOptions);
+                                            overlayOptions,
+                                            entry.FormFields,
+                                            entry.FlattenForms);
                                     }
                                     finally
                                     {

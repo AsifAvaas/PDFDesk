@@ -87,6 +87,10 @@
                         Command="{Binding PrintActiveDocumentCommand}"
                         Padding="10,5"
                         ToolTip.Tip="Print document (Ctrl+P)" />
+                <Button Content="Sign..."
+                        Click="OnSignDocumentClick"
+                        Padding="10,5"
+                        ToolTip.Tip="Create, manage, and place handwritten or typed e-signatures" />
 
                 <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
 
@@ -261,6 +265,7 @@
                 <Button Content="Note" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="StickyNote" Padding="8,5" />
                 <Button Content="Text Box" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="TextBox" Padding="8,5" />
                 <Button Content="Stamp" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Stamp" Padding="8,5" />
+                <Button Content="Sign..." Click="OnSignDocumentClick" Padding="8,5" ToolTip.Tip="Create or place an e-signature" />
                 <Button Content="Insert Image..." Click="OnInsertImageClick" Padding="8,5" />
 
                 <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
@@ -619,6 +624,7 @@
             <TextBox Watermark="Footer text (applied on save)" Text="{Binding ActiveDocument.FooterText, Mode=TwoWay}" />
             <CheckBox Content="Add Page Numbers (Page X of Y)" IsChecked="{Binding ActiveDocument.IncludePageNumbers, Mode=TwoWay}" FontSize="12" />
             <TextBox Watermark="Watermark text (e.g. DRAFT)" Text="{Binding ActiveDocument.WatermarkText, Mode=TwoWay}" />
+            <CheckBox Content="Flatten AcroForm fields on Save" IsChecked="{Binding ActiveDocument.FlattenFormsOnSave, Mode=TwoWay}" FontSize="12" />
           </StackPanel>
 
           <TextBlock Text="No document selected."
@@ -691,6 +697,50 @@
                            Document="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument}"
                            Width="{Binding DisplayWidth}"
                            Height="{Binding DisplayHeight}" />
+                    <!-- Interactive AcroForm Fields Overlay (Phase 6) -->
+                    <ItemsControl ItemsSource="{Binding FormFields}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <Canvas />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.Styles>
+                        <Style Selector="ContentPresenter" x:DataType="vm:FormFieldViewModel">
+                          <Setter Property="Canvas.Left" Value="{Binding X}" />
+                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                        </Style>
+                      </ItemsControl.Styles>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FormFieldViewModel">
+                          <Grid Width="{Binding Width}" Height="{Binding Height}">
+                            <TextBox IsVisible="{Binding IsTextField}"
+                                     Text="{Binding Value, Mode=TwoWay}"
+                                     AcceptsReturn="{Binding IsMultiline}"
+                                     Background="#CCEEF6FF"
+                                     Foreground="#111827"
+                                     BorderBrush="#3B82F6"
+                                     BorderThickness="1"
+                                     Padding="3,1"
+                                     MinHeight="14"
+                                     FontSize="12" />
+                            <CheckBox IsVisible="{Binding IsCheckOrRadio}"
+                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Padding="0" />
+                            <ComboBox IsVisible="{Binding IsComboBox}"
+                                      ItemsSource="{Binding Options}"
+                                      SelectedItem="{Binding Value, Mode=TwoWay}"
+                                      Background="#CCEEF6FF"
+                                      Foreground="#111827"
+                                      BorderBrush="#3B82F6"
+                                      Width="{Binding Width}"
+                                      Height="{Binding Height}"
+                                      FontSize="12" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <ItemsControl ItemsSource="{Binding SearchHighlights}"
                                   IsHitTestVisible="False">
                       <ItemsControl.ItemsPanel>
@@ -745,6 +795,50 @@
                            Document="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument}"
                            Width="{Binding DisplayWidth}"
                            Height="{Binding DisplayHeight}" />
+                    <!-- Interactive AcroForm Fields Overlay (Phase 6) -->
+                    <ItemsControl ItemsSource="{Binding FormFields}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <Canvas />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.Styles>
+                        <Style Selector="ContentPresenter" x:DataType="vm:FormFieldViewModel">
+                          <Setter Property="Canvas.Left" Value="{Binding X}" />
+                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                        </Style>
+                      </ItemsControl.Styles>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FormFieldViewModel">
+                          <Grid Width="{Binding Width}" Height="{Binding Height}">
+                            <TextBox IsVisible="{Binding IsTextField}"
+                                     Text="{Binding Value, Mode=TwoWay}"
+                                     AcceptsReturn="{Binding IsMultiline}"
+                                     Background="#CCEEF6FF"
+                                     Foreground="#111827"
+                                     BorderBrush="#3B82F6"
+                                     BorderThickness="1"
+                                     Padding="3,1"
+                                     MinHeight="14"
+                                     FontSize="12" />
+                            <CheckBox IsVisible="{Binding IsCheckOrRadio}"
+                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Padding="0" />
+                            <ComboBox IsVisible="{Binding IsComboBox}"
+                                      ItemsSource="{Binding Options}"
+                                      SelectedItem="{Binding Value, Mode=TwoWay}"
+                                      Background="#CCEEF6FF"
+                                      Foreground="#111827"
+                                      BorderBrush="#3B82F6"
+                                      Width="{Binding Width}"
+                                      Height="{Binding Height}"
+                                      FontSize="12" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <ItemsControl ItemsSource="{Binding SearchHighlights}"
                                   IsHitTestVisible="False">
                       <ItemsControl.ItemsPanel>

@@ -100,6 +100,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _includePageNumbers;
     [ObservableProperty] private string _watermarkText = string.Empty;
     [ObservableProperty] private double _watermarkOpacity = 0.22;
+    [ObservableProperty] private bool _flattenFormsOnSave;
 
     public string TabTitle => HasUnsavedChanges ? $"{FileName} *" : FileName;
     public string ZoomPercentageText => $"{Math.Round(ZoomLevel * 100)}%";
@@ -492,6 +493,36 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         ActiveTool = AnnotationTool.Select;
     }
 
+    public void PlaceSignatureOnCurrentPage(byte[] bgraPixels, int pxW, int pxH, string displayName)
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        const double targetWidthPt = 160.0;
+        var aspect = pxH / Math.Max(1.0, (double)pxW);
+        var targetHeightPt = Math.Clamp(targetWidthPt * aspect, 28.0, 120.0);
+        var x = Math.Max(36, (page.PageSize.WidthPoints - targetWidthPt) / 2.0);
+        var y = Math.Max(48, page.PageSize.HeightPoints * 0.25);
+
+        var sigAnnot = new PdfAnnotation
+        {
+            Type = AnnotationTool.Image,
+            PdfBounds = new Rect2D(x, y, targetWidthPt, targetHeightPt),
+            Text = $"Signature: {displayName}",
+            ImageBgraPixels = bgraPixels,
+            ImagePixelWidth = pxW,
+            ImagePixelHeight = pxH
+        };
+
+        AddAnnotationWithUndo(page, sigAnnot);
+        SelectAnnotation(sigAnnot, page);
+        ActiveTool = AnnotationTool.Select;
+        StatusMessage = $"Placed signature '{displayName}' — drag to position on page {page.PageNumber}.";
+    }
+
     [RelayCommand]
     public void Undo()
     {
@@ -750,7 +781,9 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             AddedRotation: p.PageSize.Rotation,
             BlankWidthPoints: p.PageSize.WidthPoints,
             BlankHeightPoints: p.PageSize.HeightPoints,
-            Annotations: p.Annotations.Count > 0 ? p.Annotations.ToList() : null)).ToList();
+            Annotations: p.Annotations.Count > 0 ? p.Annotations.ToList() : null,
+            FormFields: p.FormFields.Count > 0 ? p.FormFields.Select(f => f.ToModel()).ToList() : null,
+            FlattenForms: FlattenFormsOnSave)).ToList();
 
     public Task SaveAsync() => SaveAsAsync(FilePath);
 
@@ -981,6 +1014,11 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             var canvasSize = _coordinateMapper.GetCanvasSize(page.PageSize, ZoomLevel);
             page.DisplayWidth = canvasSize.Width;
             page.DisplayHeight = canvasSize.Height;
+
+            foreach (var field in page.FormFields)
+            {
+                field.UpdateCanvasBounds(_coordinateMapper.PdfRectToCanvas(field.PdfBounds, page.PageSize, ZoomLevel));
+            }
         }
 
         RebuildSearchHighlights();
@@ -1246,6 +1284,30 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
                     pageVm.SetImage(bitmap, generation);
                     _bitmapCache.Set(pageVm.CacheId, bitmap);
                 });
+
+                // Lazily load interactive AcroForm fields for this page once
+                if (!pageVm.FormFieldsLoaded && !pageVm.IsBlankPage)
+                {
+                    var rawFields = await _renderer.GetFormFieldsAsync(pageVm.SourcePageIndex!.Value, token);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_disposed || token.IsCancellationRequested || pageVm.FormFieldsLoaded)
+                        {
+                            return;
+                        }
+
+                        pageVm.FormFieldsLoaded = true;
+                        foreach (var raw in rawFields)
+                        {
+                            var rect = _coordinateMapper.PdfRectToCanvas(raw.PdfBounds, pageVm.PageSize, ZoomLevel);
+                            pageVm.FormFields.Add(new FormFieldViewModel(raw, rect, () =>
+                            {
+                                HasUnsavedChanges = true;
+                                StatusMessage = $"Updated form field '{raw.Name}' (unsaved)";
+                            }));
+                        }
+                    });
+                }
             }
 
             var thumbStart = Math.Max(0, startIdx - 4);

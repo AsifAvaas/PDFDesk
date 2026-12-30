@@ -42,9 +42,10 @@ public partial class App : Application
     {
         var services = new ServiceCollection();
 
-        // Core services
+        // Core & Desktop services
         services.AddSingleton<CommandHistory>();
         services.AddSingleton<CoordinateMapper>();
+        services.AddSingleton<Services.SignatureLibraryService>();
 
         // Native PDF engines
         services.AddTransient<IPdfRenderer, PdfiumRenderer>();

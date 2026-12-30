@@ -1,0 +1,108 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PDFDesk.Desktop.Views.SignatureModalWindow"
+        Title="Create or Select E-Signature"
+        Width="560"
+        Height="500"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+
+  <DockPanel Margin="16">
+    <!-- Bottom Action Buttons -->
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <TextBlock Text="Ink:" VerticalAlignment="Center" FontSize="12" Opacity="0.8" />
+        <Button Width="22" Height="22" Background="#111827" Click="OnInkColorClick" Tag="black" ToolTip.Tip="Black Ink" />
+        <Button Width="22" Height="22" Background="#1D4ED8" Click="OnInkColorClick" Tag="blue" ToolTip.Tip="Blue Ink" />
+        <Button Width="22" Height="22" Background="#0F172A" Click="OnInkColorClick" Tag="navy" ToolTip.Tip="Dark Navy Ink" />
+      </StackPanel>
+
+      <Button Grid.Column="1" Content="Cancel" Click="OnCancelClick" Padding="14,6" Margin="0,0,8,0" />
+      <Button Grid.Column="2"
+              Content="Save &amp; Place Signature"
+              Click="OnConfirmClick"
+              Background="#2563EB"
+              Foreground="#FFFFFF"
+              Padding="14,6" />
+    </Grid>
+
+    <!-- Saved Signatures Strip -->
+    <Border DockPanel.Dock="Bottom"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="0,10,0,4"
+            Margin="0,10,0,0">
+      <StackPanel Spacing="6">
+        <TextBlock Text="Saved Signatures (click to place immediately)" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Height="52">
+          <StackPanel x:Name="SavedSignaturesPanel" Orientation="Horizontal" Spacing="8" />
+        </ScrollViewer>
+      </StackPanel>
+    </Border>
+
+    <!-- Creation Mode Tabs -->
+    <TabControl x:Name="ModeTabControl">
+      <!-- 1. Draw Tab -->
+      <TabItem Header="Draw">
+        <StackPanel Spacing="8" Margin="0,8,0,0">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Draw your signature below with mouse or stylus:" FontSize="12" Opacity="0.8" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="Clear" Click="OnClearDrawClick" Padding="10,4" />
+          </Grid>
+
+          <Border Background="#FFFFFF"
+                  BorderBrush="#9CA3AF"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Height="170"
+                  ClipToBounds="True">
+            <Canvas x:Name="DrawCanvas"
+                    Background="Transparent"
+                    PointerPressed="OnDrawPointerPressed"
+                    PointerMoved="OnDrawPointerMoved"
+                    PointerReleased="OnDrawPointerReleased" />
+          </Border>
+        </StackPanel>
+      </TabItem>
+
+      <!-- 2. Type-to-Script Tab -->
+      <TabItem Header="Type">
+        <StackPanel Spacing="10" Margin="0,8,0,0">
+          <TextBox x:Name="TypedNameBox"
+                   Watermark="Type your full name..."
+                   TextChanged="OnTypedNameChanged" />
+
+          <Border Background="#FFFFFF"
+                  BorderBrush="#9CA3AF"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Height="136">
+            <TextBlock x:Name="TypedPreviewText"
+                       Text="Your Signature"
+                       Foreground="#111827"
+                       FontSize="42"
+                       FontStyle="Italic"
+                       FontFamily="Segoe Script, Georgia, Times New Roman"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+      </TabItem>
+
+      <!-- 3. Upload Transparent PNG Tab -->
+      <TabItem Header="Upload Image">
+        <StackPanel Spacing="10" Margin="0,8,0,0">
+          <Button Content="Choose Signature Image (PNG / JPG)..." Click="OnUploadImageClick" Padding="12,6" HorizontalAlignment="Left" />
+          <TextBlock x:Name="UploadedFileLabel" Text="No image selected." FontSize="12" Opacity="0.75" />
+          <Border Background="#FFFFFF"
+                  BorderBrush="#9CA3AF"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Height="120">
+            <Image x:Name="UploadedPreviewImage" Stretch="Uniform" Margin="8" />
+          </Border>
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

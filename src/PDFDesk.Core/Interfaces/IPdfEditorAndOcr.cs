@@ -20,7 +20,9 @@ public sealed record PagePlanEntry(
     PageRotation AddedRotation = PageRotation.Rotate0,
     double BlankWidthPoints = 612,
     double BlankHeightPoints = 792,
-    IReadOnlyList<PdfAnnotation>? Annotations = null);
+    IReadOnlyList<PdfAnnotation>? Annotations = null,
+    IReadOnlyList<PdfFormField>? FormFields = null,
+    bool FlattenForms = false);
 
 /// <summary>
 /// Abstraction for lossless structural and annotation-level PDF editing.

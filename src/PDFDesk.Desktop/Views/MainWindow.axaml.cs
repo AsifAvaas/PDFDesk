@@ -471,6 +471,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnSignDocumentClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is not { } doc)
+        {
+            return;
+        }
+
+        var modal = new SignatureModalWindow();
+        var result = await modal.ShowDialog<SignatureModalResult?>(this);
+        if (result is not null)
+        {
+            doc.PlaceSignatureOnCurrentPage(result.BgraPixels, result.Width, result.Height, result.DisplayName);
+            ViewModel.StatusMessage = doc.StatusMessage;
+        }
+    }
+
     private async void OnCommentItemClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: AnnotationListItem item } && ViewModel?.ActiveDocument is { } doc)

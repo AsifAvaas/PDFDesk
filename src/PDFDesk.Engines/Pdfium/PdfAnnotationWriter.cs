@@ -22,7 +22,9 @@ internal static class PdfAnnotationWriter
         int pageNumberOneBased,
         int totalPages,
         IReadOnlyList<PdfAnnotation>? annotations,
-        DocumentOverlayOptions? overlayOptions)
+        DocumentOverlayOptions? overlayOptions,
+        IReadOnlyList<PdfFormField>? formFields = null,
+        bool flattenForms = false)
     {
         var modified = false;
 
@@ -35,6 +37,12 @@ internal static class PdfAnnotationWriter
             }
         }
 
+        if (formFields is { Count: > 0 })
+        {
+            WriteFormFieldsUnsafe(doc, page, formFields, flattenForms);
+            modified = true;
+        }
+
         if (overlayOptions is { HasAnyOverlay: true })
         {
             WriteDocumentOverlaysUnsafe(doc, page, pageNumberOneBased, totalPages, overlayOptions);
@@ -44,6 +52,95 @@ internal static class PdfAnnotationWriter
         if (modified)
         {
             fpdf_edit.FPDFPageGenerateContent(page);
+        }
+    }
+
+    private static void WriteFormFieldsUnsafe(
+        FpdfDocumentT doc,
+        FpdfPageT page,
+        IReadOnlyList<PdfFormField> formFields,
+        bool flattenForms)
+    {
+        foreach (var field in formFields)
+        {
+            // Persist value into underlying PDF widget annotation when not flattening
+            if (!flattenForms)
+            {
+                var annot = fpdf_annot.FPDFPageGetAnnot(page, field.AnnotIndex);
+                if (annot is not null && annot.__Instance != IntPtr.Zero)
+                {
+                    try
+                    {
+                        if (field.FieldType is PdfFormFieldType.TextField or PdfFormFieldType.ComboBox or PdfFormFieldType.ListBox &&
+                            !string.IsNullOrEmpty(field.Value))
+                        {
+                            var utf16 = ToNullTerminatedUtf16(field.Value);
+                            fpdf_annot.FPDFAnnotSetStringValue(annot, "V", ref utf16[0]);
+                        }
+                    }
+                    finally
+                    {
+                        fpdf_annot.FPDFPageCloseAnnot(annot);
+                    }
+                }
+            }
+
+            // Render crisp filled field appearance onto the page so values display consistently in all viewers
+            if (field.FieldType is PdfFormFieldType.TextField or PdfFormFieldType.ComboBox or PdfFormFieldType.ListBox)
+            {
+                if (!string.IsNullOrWhiteSpace(field.Value))
+                {
+                    var fontSize = (float)Math.Clamp(field.PdfBounds.Height * 0.62, 8, 14);
+                    var lines = field.Value.Replace("\r\n", "\n").Split('\n');
+                    var topY = field.PdfBounds.Y + field.PdfBounds.Height - fontSize - 2;
+                    for (var i = 0; i < lines.Length; i++)
+                    {
+                        if (string.IsNullOrEmpty(lines[i]))
+                        {
+                            continue;
+                        }
+
+                        InsertTextObjectUnsafe(
+                            doc,
+                            page,
+                            lines[i],
+                            fontSize,
+                            field.PdfBounds.X + 3,
+                            topY - i * (fontSize * 1.2),
+                            20, 20, 30, 255);
+                    }
+                }
+            }
+            else if (field.FieldType is PdfFormFieldType.CheckBox or PdfFormFieldType.RadioButton && field.IsChecked)
+            {
+                var b = field.PdfBounds;
+                var pad = Math.Max(2.0, Math.Min(b.Width, b.Height) * 0.2);
+                InsertLinePathUnsafe(
+                    page,
+                    (float)(b.X + pad), (float)(b.Y + pad),
+                    (float)(b.Right - pad), (float)(b.Bottom - pad),
+                    20, 20, 30, 255, 1.8f);
+                InsertLinePathUnsafe(
+                    page,
+                    (float)(b.X + pad), (float)(b.Bottom - pad),
+                    (float)(b.Right - pad), (float)(b.Y + pad),
+                    20, 20, 30, 255, 1.8f);
+            }
+        }
+
+        if (flattenForms)
+        {
+            // Remove widget annotations in reverse index order to permanently flatten the form
+            var widgetIndices = formFields
+                .Select(f => f.AnnotIndex)
+                .Distinct()
+                .OrderByDescending(i => i)
+                .ToList();
+
+            foreach (var idx in widgetIndices)
+            {
+                fpdf_annot.FPDFPageRemoveAnnot(page, idx);
+            }
         }
     }
 
