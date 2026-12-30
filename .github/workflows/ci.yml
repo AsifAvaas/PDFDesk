@@ -1,0 +1,56 @@
+name: PDFDesk CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: ubuntu-latest
+            rid: linux-x64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore PDFDesk.sln
+
+      - name: Build solution (Release)
+        run: dotnet build PDFDesk.sln -c Release --no-restore
+
+      - name: Run unit, integration & 50-PDF benchmark tests
+        run: dotnet test PDFDesk.sln -c Release --no-build --verbosity normal
+
+      - name: Publish self-contained desktop bundle
+        run: >
+          dotnet publish src/PDFDesk.Desktop/PDFDesk.Desktop.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=false
+          -o publish/${{ matrix.rid }}
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDFDesk-${{ matrix.rid }}
+          path: publish/${{ matrix.rid }}

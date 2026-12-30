@@ -595,6 +595,20 @@ public sealed class AnnotationOverlayControl : Control
                     }
                     break;
                 }
+
+                case AnnotationTool.Redaction:
+                {
+                    using var fillPaint = new SKPaint
+                    {
+                        Color = new SKColor(15, 15, 15, 185),
+                        Style = SKPaintStyle.Fill,
+                        IsAntialias = true
+                    };
+                    using var borderPaint = CreateStrokePaint(new SKColor(239, 68, 68, 255), 2f);
+                    canvas.DrawRect(canvasRect, fillPaint);
+                    canvas.DrawRect(canvasRect, borderPaint);
+                    break;
+                }
             }
         }
 

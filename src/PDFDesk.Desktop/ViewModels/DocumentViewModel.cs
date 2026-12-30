@@ -38,7 +38,9 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 
     private readonly IPdfRenderer _renderer;
     private readonly IPdfEditor _editor;
+    private readonly IOcrEngine _ocrEngine;
     private readonly CoordinateMapper _coordinateMapper;
+    private readonly TextBlockClusterer _textBlockClusterer;
     private readonly LruCache<Guid, WriteableBitmap> _bitmapCache;
 
     private CancellationTokenSource? _renderCts;
@@ -102,6 +104,14 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _watermarkOpacity = 0.22;
     [ObservableProperty] private bool _flattenFormsOnSave;
 
+    // Phase 7: Direct PDF Object Editing & OCR state
+    [ObservableProperty] private bool _isEditContentMode;
+    [ObservableProperty] private EditableObjectViewModel? _selectedEditableObject;
+    [ObservableProperty] private bool _isOcrRunning;
+
+    public bool HasSelectedEditableObject => SelectedEditableObject is not null;
+    public bool IsOcrAvailable => _ocrEngine.IsAvailable;
+
     public string TabTitle => HasUnsavedChanges ? $"{FileName} *" : FileName;
     public string ZoomPercentageText => $"{Math.Round(ZoomLevel * 100)}%";
     public string PageCounterText => PageCount > 0 ? $"Page {CurrentPage} of {PageCount}" : "No pages";
@@ -123,12 +133,16 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     public DocumentViewModel(
         IPdfRenderer renderer,
         IPdfEditor editor,
+        IOcrEngine ocrEngine,
         CoordinateMapper coordinateMapper,
+        TextBlockClusterer textBlockClusterer,
         bool invertPageColors = false)
     {
         _renderer = renderer;
         _editor = editor;
+        _ocrEngine = ocrEngine;
         _coordinateMapper = coordinateMapper;
+        _textBlockClusterer = textBlockClusterer;
         _invertPageColors = invertPageColors;
         _bitmapCache = new LruCache<Guid, WriteableBitmap>(MaxCachedPageBitmaps, OnBitmapEvicted);
 
@@ -143,6 +157,316 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     partial void OnHasUnsavedChangesChanged(bool value) => OnPropertyChanged(nameof(TabTitle));
     partial void OnZoomLevelChanged(double value) => OnPropertyChanged(nameof(ZoomPercentageText));
     partial void OnActiveToolChanged(AnnotationTool value) => OnPropertyChanged(nameof(ActiveToolLabel));
+
+    partial void OnSelectedEditableObjectChanged(EditableObjectViewModel? value)
+    {
+        OnPropertyChanged(nameof(HasSelectedEditableObject));
+        foreach (var page in Pages)
+        {
+            foreach (var obj in page.EditableObjects)
+            {
+                obj.IsSelected = ReferenceEquals(obj, value);
+            }
+        }
+    }
+
+    // ── Phase 7: Pro Editing (Direct Object Manipulation & OCR) ──────────────
+
+    [RelayCommand]
+    public async Task ToggleEditContentModeAsync()
+    {
+        IsEditContentMode = !IsEditContentMode;
+        if (!IsEditContentMode)
+        {
+            SelectedEditableObject = null;
+            StatusMessage = "Exited Edit Content mode.";
+            return;
+        }
+
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        await EnsurePageObjectsLoadedAsync(page);
+        StatusMessage = $"Edit Content mode active — {page.EditableObjects.Count} editable objects detected on page {page.PageNumber}.";
+    }
+
+    public void SelectEditableObject(EditableObjectViewModel? obj)
+    {
+        SelectedEditableObject = obj;
+    }
+
+    [RelayCommand]
+    public void NudgeSelectedObjectLeft()
+    {
+        if (SelectedEditableObject is { } obj)
+        {
+            obj.DeltaX -= 8;
+            UpdateEditableObjectCanvasBounds(obj);
+        }
+    }
+
+    [RelayCommand]
+    public void NudgeSelectedObjectRight()
+    {
+        if (SelectedEditableObject is { } obj)
+        {
+            obj.DeltaX += 8;
+            UpdateEditableObjectCanvasBounds(obj);
+        }
+    }
+
+    [RelayCommand]
+    public void NudgeSelectedObjectUp()
+    {
+        if (SelectedEditableObject is { } obj)
+        {
+            obj.DeltaY += 8; // PDF Y increases upward
+            UpdateEditableObjectCanvasBounds(obj);
+        }
+    }
+
+    [RelayCommand]
+    public void NudgeSelectedObjectDown()
+    {
+        if (SelectedEditableObject is { } obj)
+        {
+            obj.DeltaY -= 8;
+            UpdateEditableObjectCanvasBounds(obj);
+        }
+    }
+
+    [RelayCommand]
+    public void RotateSelectedObject90()
+    {
+        if (SelectedEditableObject is { } obj)
+        {
+            obj.RotationDegrees = (obj.RotationDegrees + 90) % 360;
+            StatusMessage = $"Rotated {obj.TypeLabel} to {obj.RotationDegrees}° (save to apply).";
+        }
+    }
+
+    [RelayCommand]
+    public void DeleteSelectedEditableObject()
+    {
+        if (SelectedEditableObject is not { } obj)
+        {
+            return;
+        }
+
+        obj.IsDeleted = true;
+        obj.IsModified = true;
+        HasUnsavedChanges = true;
+
+        foreach (var page in Pages)
+        {
+            if (page.EditableObjects.Remove(obj))
+            {
+                // Keep a hidden deleted edit entry by storing it on the page via a deleted list?
+                // Even simpler: keep it in EditableObjects with IsDeleted=true or hide in UI!
+                page.EditableObjects.Add(obj);
+                break;
+            }
+        }
+
+        SelectedEditableObject = null;
+        StatusMessage = $"Marked {obj.TypeLabel} for deletion (save to apply).";
+    }
+
+    [RelayCommand]
+    public async Task RunOcrOnCurrentPageAsync()
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        if (!_ocrEngine.IsAvailable)
+        {
+            ErrorMessage = "Tesseract OCR was not found on this machine. Install Tesseract OCR and restart PDFDesk.";
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        if (page.IsBlankPage)
+        {
+            StatusMessage = "Blank page has no scanned content to OCR.";
+            return;
+        }
+
+        ErrorMessage = null;
+        IsOcrRunning = true;
+        StatusMessage = $"Running Tesseract OCR on page {page.PageNumber}...";
+
+        try
+        {
+            var rendered = await RenderSinglePageForExportAsync(page, dpi: 240.0);
+            var ocrResult = await _ocrEngine.RecognizePageWithBoxesAsync(rendered, "eng");
+            page.PendingOcrOverlay = ocrResult;
+            HasUnsavedChanges = true;
+            StatusMessage = $"OCR complete on page {page.PageNumber}: recognized {ocrResult.Words.Count} words. Save PDF to embed searchable text layer.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "OCR failed.";
+        }
+        finally
+        {
+            IsOcrRunning = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task EditScannedTextOnCurrentPageAsync()
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        if (!_ocrEngine.IsAvailable)
+        {
+            ErrorMessage = "Tesseract OCR was not found on this machine.";
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        if (page.IsBlankPage)
+        {
+            return;
+        }
+
+        ErrorMessage = null;
+        IsOcrRunning = true;
+        StatusMessage = $"Scanning page {page.PageNumber} for editable text blocks...";
+
+        try
+        {
+            var rendered = await RenderSinglePageForExportAsync(page, dpi: 240.0);
+            var ocrResult = await _ocrEngine.RecognizePageWithBoxesAsync(rendered, "eng");
+            page.PendingOcrOverlay = ocrResult;
+
+            // Map OCR word boxes to synthetic PdfPageObjectInfo items and cluster into editable text blocks
+            var scaleX = page.PageSize.WidthPoints / Math.Max(1, ocrResult.ImageWidth);
+            var scaleY = page.PageSize.HeightPoints / Math.Max(1, ocrResult.ImageHeight);
+
+            var syntheticRuns = ocrResult.Words.Select((w, idx) =>
+            {
+                var pdfX = w.PixelBounds.X * scaleX;
+                var pdfW = w.PixelBounds.Width * scaleX;
+                var pdfH = Math.Max(6.0, w.PixelBounds.Height * scaleY);
+                var pdfY = page.PageSize.HeightPoints - ((w.PixelBounds.Y + w.PixelBounds.Height) * scaleY);
+                return new PdfPageObjectInfo(idx, PdfPageObjectType.Text, new Rect2D(pdfX, pdfY, pdfW, pdfH), w.Text, pdfH * 0.9);
+            }).ToList();
+
+            var blocks = _textBlockClusterer.Cluster(syntheticRuns);
+            page.EditableObjects.Clear();
+            page.ObjectsLoaded = true;
+
+            foreach (var block in blocks)
+            {
+                var canvasRect = _coordinateMapper.PdfRectToCanvas(block.PdfBounds, page.PageSize, ZoomLevel);
+                page.EditableObjects.Add(new EditableObjectViewModel(
+                    objectIndices: [], // Scanned image stays intact; mask background on save
+                    objectType: PdfPageObjectType.Text,
+                    originalPdfBounds: block.PdfBounds,
+                    canvasRect: canvasRect,
+                    text: block.Text,
+                    fontSize: block.FontSize,
+                    maskOriginalBackground: true,
+                    onChanged: () =>
+                    {
+                        HasUnsavedChanges = true;
+                        StatusMessage = "Edited scanned text block (save to apply).";
+                    }));
+            }
+
+            IsEditContentMode = true;
+            HasUnsavedChanges = true;
+            StatusMessage = $"Detected {blocks.Count} editable scanned text blocks on page {page.PageNumber}. Click any box to edit.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "Edit Scanned Text failed.";
+        }
+        finally
+        {
+            IsOcrRunning = false;
+        }
+    }
+
+    private async Task EnsurePageObjectsLoadedAsync(PdfPageViewModel page)
+    {
+        if (page.ObjectsLoaded || page.IsBlankPage)
+        {
+            return;
+        }
+
+        var rawObjects = await _renderer.GetPageObjectsAsync(page.SourcePageIndex!.Value);
+        var textBlocks = _textBlockClusterer.Cluster(rawObjects);
+        var nonTextObjects = rawObjects
+            .Where(o => o.ObjectType is PdfPageObjectType.Image or PdfPageObjectType.Path)
+            .ToList();
+
+        page.EditableObjects.Clear();
+        page.ObjectsLoaded = true;
+
+        foreach (var block in textBlocks)
+        {
+            var canvasRect = _coordinateMapper.PdfRectToCanvas(block.PdfBounds, page.PageSize, ZoomLevel);
+            page.EditableObjects.Add(new EditableObjectViewModel(
+                block.ObjectIndices,
+                PdfPageObjectType.Text,
+                block.PdfBounds,
+                canvasRect,
+                block.Text,
+                block.FontSize,
+                maskOriginalBackground: false,
+                onChanged: () =>
+                {
+                    HasUnsavedChanges = true;
+                    StatusMessage = $"Edited text block on page {page.PageNumber} (save to apply).";
+                }));
+        }
+
+        foreach (var obj in nonTextObjects)
+        {
+            var canvasRect = _coordinateMapper.PdfRectToCanvas(obj.PdfBounds, page.PageSize, ZoomLevel);
+            page.EditableObjects.Add(new EditableObjectViewModel(
+                [obj.ObjectIndex],
+                obj.ObjectType,
+                obj.PdfBounds,
+                canvasRect,
+                string.Empty,
+                12.0,
+                maskOriginalBackground: false,
+                onChanged: () =>
+                {
+                    HasUnsavedChanges = true;
+                    StatusMessage = $"Edited {obj.ObjectType} on page {page.PageNumber} (save to apply).";
+                }));
+        }
+    }
+
+    private void UpdateEditableObjectCanvasBounds(EditableObjectViewModel obj)
+    {
+        var page = Pages.FirstOrDefault(p => p.EditableObjects.Contains(obj));
+        if (page is null)
+        {
+            return;
+        }
+
+        var movedPdf = new Rect2D(
+            obj.OriginalPdfBounds.X + obj.DeltaX,
+            obj.OriginalPdfBounds.Y + obj.DeltaY,
+            obj.OriginalPdfBounds.Width * obj.Scale,
+            obj.OriginalPdfBounds.Height * obj.Scale);
+        obj.UpdateCanvasBounds(_coordinateMapper.PdfRectToCanvas(movedPdf, page.PageSize, ZoomLevel));
+    }
 
     partial void OnSelectedAnnotationChanged(PdfAnnotation? value)
     {
@@ -306,9 +630,12 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             _ => ActiveColor
         };
 
-        StatusMessage = tool == AnnotationTool.Select
-            ? "Select tool active — click an annotation to select or drag it."
-            : $"{tool} tool active — click or drag on any page to annotate.";
+        StatusMessage = tool switch
+        {
+            AnnotationTool.Select => "Select tool active — click an annotation to select or drag it.",
+            AnnotationTool.Redaction => "Redaction tool active — drag over sensitive content, then Save to permanently strip underlying data.",
+            _ => $"{tool} tool active — click or drag on any page to annotate."
+        };
     }
 
     [RelayCommand]
@@ -776,14 +1103,25 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     }
 
     public IReadOnlyList<PagePlanEntry> BuildPagePlan() =>
-        Pages.Select(p => new PagePlanEntry(
-            SourcePageIndex: p.SourcePageIndex,
-            AddedRotation: p.PageSize.Rotation,
-            BlankWidthPoints: p.PageSize.WidthPoints,
-            BlankHeightPoints: p.PageSize.HeightPoints,
-            Annotations: p.Annotations.Count > 0 ? p.Annotations.ToList() : null,
-            FormFields: p.FormFields.Count > 0 ? p.FormFields.Select(f => f.ToModel()).ToList() : null,
-            FlattenForms: FlattenFormsOnSave)).ToList();
+        Pages.Select(p =>
+        {
+            var edits = p.EditableObjects
+                .Select(o => o.ToPageObjectEdit())
+                .Where(e => e is not null)
+                .Cast<PageObjectEdit>()
+                .ToList();
+
+            return new PagePlanEntry(
+                SourcePageIndex: p.SourcePageIndex,
+                AddedRotation: p.PageSize.Rotation,
+                BlankWidthPoints: p.PageSize.WidthPoints,
+                BlankHeightPoints: p.PageSize.HeightPoints,
+                Annotations: p.Annotations.Count > 0 ? p.Annotations.ToList() : null,
+                FormFields: p.FormFields.Count > 0 ? p.FormFields.Select(f => f.ToModel()).ToList() : null,
+                FlattenForms: FlattenFormsOnSave,
+                ObjectEdits: edits.Count > 0 ? edits : null,
+                OcrOverlay: p.PendingOcrOverlay);
+        }).ToList();
 
     public Task SaveAsync() => SaveAsAsync(FilePath);
 
@@ -957,6 +1295,79 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         }
     }
 
+    // ── Phase 8: Privacy, Security & Optimization ─────────────────────────────
+
+    public async Task ScrubMetadataAsync(string outputPath)
+    {
+        ErrorMessage = null;
+        IsLoading = true;
+        StatusMessage = "Scrubbing metadata (Author, Title, Creator, Timestamps, XMP)...";
+
+        try
+        {
+            await _editor.ScrubMetadataAsync(FilePath, outputPath);
+            StatusMessage = $"Metadata scrubbed cleanly into {Path.GetFileName(outputPath)}";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "Metadata scrubbing failed.";
+            throw;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public async Task OptimizeAsync(string outputPath)
+    {
+        ErrorMessage = null;
+        IsLoading = true;
+        StatusMessage = "Optimizing PDF file size...";
+
+        try
+        {
+            var result = await _editor.OptimizeAsync(FilePath, outputPath);
+            var origKb = result.OriginalBytes / 1024.0;
+            var optKb = result.OptimizedBytes / 1024.0;
+            StatusMessage = $"Optimized {Path.GetFileName(outputPath)}: {origKb:F1} KB → {optKb:F1} KB ({result.ReductionPercent:F1}% saved)";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "PDF optimization failed.";
+            throw;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    public async Task EncryptAsync(string outputPath, PdfSecurityOptions options)
+    {
+        ErrorMessage = null;
+        IsLoading = true;
+        StatusMessage = "Encrypting PDF with AES-256...";
+
+        try
+        {
+            await _editor.EncryptAsync(FilePath, outputPath, options);
+            StatusMessage = $"Encrypted {Path.GetFileName(outputPath)} with AES-256.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "PDF encryption failed.";
+            throw;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
     [RelayCommand] public Task ZoomInAsync() => SetZoomAsync(ZoomLevel + ZoomStep);
     [RelayCommand] public Task ZoomOutAsync() => SetZoomAsync(ZoomLevel - ZoomStep);
     [RelayCommand] public Task ResetZoomAsync() => SetZoomAsync(1.0);
@@ -1018,6 +1429,16 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             foreach (var field in page.FormFields)
             {
                 field.UpdateCanvasBounds(_coordinateMapper.PdfRectToCanvas(field.PdfBounds, page.PageSize, ZoomLevel));
+            }
+
+            foreach (var obj in page.EditableObjects)
+            {
+                var movedPdf = new Rect2D(
+                    obj.OriginalPdfBounds.X + obj.DeltaX,
+                    obj.OriginalPdfBounds.Y + obj.DeltaY,
+                    obj.OriginalPdfBounds.Width * obj.Scale,
+                    obj.OriginalPdfBounds.Height * obj.Scale);
+                obj.UpdateCanvasBounds(_coordinateMapper.PdfRectToCanvas(movedPdf, page.PageSize, ZoomLevel));
             }
         }
 

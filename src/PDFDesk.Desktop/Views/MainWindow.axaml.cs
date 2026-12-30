@@ -497,6 +497,172 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnEditableObjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: EditableObjectViewModel obj } && ViewModel?.ActiveDocument is { } doc)
+        {
+            doc.SelectEditableObject(obj);
+            ViewModel.IsRightInspectorOpen = true;
+        }
+    }
+
+    // ── Phase 8: Metadata Scrub, Optimize, AES-256 Encrypt ────────────────────
+
+    private async void OnScrubMetadataClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is not { } doc || StorageProvider is null)
+        {
+            return;
+        }
+
+        var dest = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save Metadata-Scrubbed PDF",
+            SuggestedFileName = $"{Path.GetFileNameWithoutExtension(doc.FileName)}_clean.pdf",
+            DefaultExtension = "pdf",
+            FileTypeChoices = [PdfFileType()]
+        });
+
+        var destPath = dest?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(destPath))
+        {
+            try
+            {
+                await doc.ScrubMetadataAsync(destPath);
+                ViewModel.StatusMessage = doc.StatusMessage;
+            }
+            catch (Exception ex)
+            {
+                ViewModel.ErrorMessage = ex.Message;
+            }
+        }
+    }
+
+    private async void OnOptimizePdfClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is not { } doc || StorageProvider is null)
+        {
+            return;
+        }
+
+        var dest = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save Optimized PDF",
+            SuggestedFileName = $"{Path.GetFileNameWithoutExtension(doc.FileName)}_optimized.pdf",
+            DefaultExtension = "pdf",
+            FileTypeChoices = [PdfFileType()]
+        });
+
+        var destPath = dest?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(destPath))
+        {
+            try
+            {
+                await doc.OptimizeAsync(destPath);
+                ViewModel.StatusMessage = doc.StatusMessage;
+            }
+            catch (Exception ex)
+            {
+                ViewModel.ErrorMessage = ex.Message;
+            }
+        }
+    }
+
+    private async void OnEncryptPdfClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is not { } doc || StorageProvider is null)
+        {
+            return;
+        }
+
+        var options = await ShowEncryptDialogAsync();
+        if (options is null)
+        {
+            return;
+        }
+
+        var dest = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save AES-256 Encrypted PDF",
+            SuggestedFileName = $"{Path.GetFileNameWithoutExtension(doc.FileName)}_protected.pdf",
+            DefaultExtension = "pdf",
+            FileTypeChoices = [PdfFileType()]
+        });
+
+        var destPath = dest?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(destPath))
+        {
+            try
+            {
+                await doc.EncryptAsync(destPath, options);
+                ViewModel.StatusMessage = doc.StatusMessage;
+            }
+            catch (Exception ex)
+            {
+                ViewModel.ErrorMessage = ex.Message;
+            }
+        }
+    }
+
+    private async Task<PdfSecurityOptions?> ShowEncryptDialogAsync()
+    {
+        PdfSecurityOptions? result = null;
+        var dialog = new Window
+        {
+            Title = "Encrypt PDF (AES-256)",
+            Width = 420,
+            Height = 270,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        var userPwd = new TextBox { Watermark = "User password (required to open)", PasswordChar = '•' };
+        var ownerPwd = new TextBox { Watermark = "Owner password (optional)", PasswordChar = '•' };
+        var allowPrint = new CheckBox { Content = "Allow Printing", IsChecked = true };
+        var allowCopy = new CheckBox { Content = "Allow Copying Text/Images", IsChecked = false };
+
+        var encryptBtn = new Button { Content = "Encrypt", Padding = new Thickness(14, 6) };
+        var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(14, 6) };
+
+        encryptBtn.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(userPwd.Text))
+            {
+                result = new PdfSecurityOptions(
+                    UserPassword: userPwd.Text,
+                    OwnerPassword: ownerPwd.Text ?? string.Empty,
+                    AllowPrint: allowPrint.IsChecked == true,
+                    AllowCopy: allowCopy.IsChecked == true);
+                dialog.Close();
+            }
+        };
+        cancelBtn.Click += (_, _) => dialog.Close();
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "Set AES-256 password protection & permissions:", FontSize = 13 },
+                userPwd,
+                ownerPwd,
+                allowPrint,
+                allowCopy,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancelBtn, encryptBtn }
+                }
+            }
+        };
+
+        await dialog.ShowDialog(this);
+        return result;
+    }
+
     private void OnOpenSearchClick(object? sender, RoutedEventArgs e) => OpenAndFocusSearch();
 
     private void OnDocumentTabClick(object? sender, RoutedEventArgs e)

@@ -105,8 +105,10 @@ public sealed class PdfStructuralEditor : IPdfEditor
                                 fpdfview.FPDF_ClosePage(blankPage);
                             }
 
-                            // Persist annotations, form fields, inserted content, and document overlays
-                            if (entry.Annotations is { Count: > 0 } ||
+                            // Persist object edits, OCR text layer, annotations, form fields, and document overlays
+                            if (entry.ObjectEdits is { Count: > 0 } ||
+                                entry.OcrOverlay is not null ||
+                                entry.Annotations is { Count: > 0 } ||
                                 entry.FormFields is { Count: > 0 } ||
                                 overlayOptions is { HasAnyOverlay: true })
                             {
@@ -123,7 +125,9 @@ public sealed class PdfStructuralEditor : IPdfEditor
                                             entry.Annotations,
                                             overlayOptions,
                                             entry.FormFields,
-                                            entry.FlattenForms);
+                                            entry.FlattenForms,
+                                            entry.ObjectEdits,
+                                            entry.OcrOverlay);
                                     }
                                     finally
                                     {
@@ -286,6 +290,176 @@ public sealed class PdfStructuralEditor : IPdfEditor
 
         var plan = pageIndices.Select(i => new PagePlanEntry(i)).ToList();
         await SaveWithPagePlanAsync(inputPath, plan, outputPath, password: null, overlayOptions: null, cancellationToken: cancellationToken);
+    }
+
+    public async Task ScrubMetadataAsync(
+        string inputPath,
+        string outputPath,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
+        {
+            throw new FileNotFoundException($"Input PDF not found: '{inputPath}'.", inputPath);
+        }
+
+        var fullInput = Path.GetFullPath(inputPath);
+        var fullOutput = Path.GetFullPath(outputPath);
+        var outDir = Path.GetDirectoryName(fullOutput) ?? Path.GetTempPath();
+        Directory.CreateDirectory(outDir);
+        var tempOutput = Path.Combine(outDir, $".pdfdesk_scrub_{Guid.NewGuid():N}.pdf");
+
+        try
+        {
+            await Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                lock (PdfiumEngineInitializer.NativeLock)
+                {
+                    var srcDoc = fpdfview.FPDF_LoadDocument(fullInput, password);
+                    if (srcDoc is null || srcDoc.__Instance == IntPtr.Zero)
+                    {
+                        throw new InvalidOperationException($"Failed to open '{fullInput}' for metadata scrubbing.");
+                    }
+
+                    // Importing pages into a brand-new PDF document strips /Info (Author, Title, Creator, Producer, Dates) & XMP metadata
+                    var cleanDoc = fpdf_edit.FPDF_CreateNewDocument();
+                    if (cleanDoc is null || cleanDoc.__Instance == IntPtr.Zero)
+                    {
+                        fpdfview.FPDF_CloseDocument(srcDoc);
+                        throw new InvalidOperationException("Failed to create clean destination PDF.");
+                    }
+
+                    try
+                    {
+                        var pageCount = fpdfview.FPDF_GetPageCount(srcDoc);
+                        if (pageCount > 0)
+                        {
+                            var ok = fpdf_ppo.FPDF_ImportPages(cleanDoc, srcDoc, null, 0);
+                            if (ok == 0)
+                            {
+                                throw new InvalidOperationException("Failed to import pages while scrubbing metadata.");
+                            }
+                        }
+
+                        SaveDocumentToFileUnsafe(cleanDoc, tempOutput);
+                    }
+                    finally
+                    {
+                        fpdfview.FPDF_CloseDocument(cleanDoc);
+                        fpdfview.FPDF_CloseDocument(srcDoc);
+                    }
+                }
+            }, cancellationToken);
+
+            File.Move(tempOutput, fullOutput, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tempOutput))
+            {
+                try { File.Delete(tempOutput); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    public async Task<PdfOptimizationResult> OptimizeAsync(
+        string inputPath,
+        string outputPath,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
+        {
+            throw new FileNotFoundException($"Input PDF not found: '{inputPath}'.", inputPath);
+        }
+
+        var fullInput = Path.GetFullPath(inputPath);
+        var fullOutput = Path.GetFullPath(outputPath);
+        var originalBytes = new FileInfo(fullInput).Length;
+
+        if (_qpdf.IsAvailable)
+        {
+            var args = new List<string>();
+            if (!string.IsNullOrEmpty(password))
+            {
+                args.Add($"--password={password}");
+            }
+
+            args.Add("--object-streams=generate");
+            args.Add("--recompress-flate");
+            args.Add("--linearize");
+            args.Add(fullInput);
+            args.Add(fullOutput);
+
+            await _qpdf.RunAsync(args, cancellationToken);
+        }
+        else
+        {
+            // Rebuild cleanly via PDFium, stripping unused/dead incremental-save objects
+            await ScrubMetadataAsync(fullInput, fullOutput, password, cancellationToken);
+        }
+
+        var optimizedBytes = new FileInfo(fullOutput).Length;
+        return new PdfOptimizationResult(originalBytes, optimizedBytes);
+    }
+
+    public async Task EncryptAsync(
+        string inputPath,
+        string outputPath,
+        PdfSecurityOptions securityOptions,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_qpdf.IsAvailable)
+        {
+            throw new InvalidOperationException(
+                "AES-256 encryption requires the 'qpdf' CLI tool on PATH or alongside PDFDesk.exe.");
+        }
+
+        var fullInput = Path.GetFullPath(inputPath);
+        var fullOutput = Path.GetFullPath(outputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullOutput) ?? Path.GetTempPath());
+
+        var printMode = securityOptions.AllowPrint ? "full" : "none";
+        var extractMode = securityOptions.AllowCopy ? "y" : "n";
+        var modifyMode = securityOptions.AllowModify ? "all" : "none";
+
+        await _qpdf.RunAsync(
+            [
+                "--encrypt",
+                securityOptions.UserPassword,
+                string.IsNullOrEmpty(securityOptions.OwnerPassword) ? securityOptions.UserPassword : securityOptions.OwnerPassword,
+                "256",
+                $"--print={printMode}",
+                $"--extract={extractMode}",
+                $"--modify={modifyMode}",
+                "--",
+                fullInput,
+                fullOutput
+            ],
+            cancellationToken);
+    }
+
+    public async Task DecryptAsync(
+        string inputPath,
+        string outputPath,
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_qpdf.IsAvailable)
+        {
+            throw new InvalidOperationException(
+                "PDF decryption requires the 'qpdf' CLI tool on PATH or alongside PDFDesk.exe.");
+        }
+
+        var fullInput = Path.GetFullPath(inputPath);
+        var fullOutput = Path.GetFullPath(outputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullOutput) ?? Path.GetTempPath());
+
+        await _qpdf.RunAsync(
+            ["--decrypt", $"--password={password}", fullInput, fullOutput],
+            cancellationToken);
     }
 
     private static void ApplyAdditionalRotationUnsafe(FpdfDocumentT doc, int pageIndex, PageRotation addedRotation)

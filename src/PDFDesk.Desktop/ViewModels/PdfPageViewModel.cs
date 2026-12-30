@@ -23,8 +23,11 @@ public sealed partial class PdfPageViewModel : ViewModelBase, IDisposable
     public ObservableCollection<SearchHighlightRect> SearchHighlights { get; } = [];
     public ObservableCollection<PdfAnnotation> Annotations { get; } = [];
     public ObservableCollection<FormFieldViewModel> FormFields { get; } = [];
+    public ObservableCollection<EditableObjectViewModel> EditableObjects { get; } = [];
 
     public bool FormFieldsLoaded { get; set; }
+    public bool ObjectsLoaded { get; set; }
+    public OcrPageResult? PendingOcrOverlay { get; set; }
 
     public event Action? AnnotationsVisualInvalidated;
 

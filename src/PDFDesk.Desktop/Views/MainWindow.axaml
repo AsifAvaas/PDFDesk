@@ -278,17 +278,80 @@
               </StackPanel>
             </StackPanel>
 
-            <!-- FUTURE PHASE RIBBON PLACEHOLDERS -->
-            <TextBlock Text="Direct PDF object editing, smart text-block reflow, and Tesseract OCR will be enabled in Phase 7."
-                       IsVisible="{Binding IsEditRibbon}"
-                       VerticalAlignment="Center"
-                       Opacity="0.7"
-                       FontSize="12" />
-            <TextBlock Text="Privacy &amp; Security tools (True Redaction, AES-256 Encryption, Metadata Scrubber) will be enabled in Phase 8."
-                       IsVisible="{Binding IsProtectRibbon}"
-                       VerticalAlignment="Center"
-                       Opacity="0.7"
-                       FontSize="12" />
+            <!-- EDIT RIBBON (Phase 7: Direct PDF Object Editing & Tesseract OCR) -->
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditRibbon}">
+              <TextBlock Text="Open a PDF to edit existing text/objects or run offline Tesseract OCR."
+                         IsVisible="{Binding !HasActiveDocument}"
+                         VerticalAlignment="Center"
+                         Opacity="0.7"
+                         FontSize="12" />
+
+              <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasActiveDocument}">
+                <ToggleButton Content="Edit Content (Text &amp; Objects)"
+                              IsChecked="{Binding ActiveDocument.IsEditContentMode, Mode=OneWay}"
+                              Command="{Binding ActiveDocument.ToggleEditContentModeCommand}"
+                              Padding="10,5"
+                              ToolTip.Tip="Inspect and edit existing PDF text blocks, images, and vectors in place" />
+
+                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
+
+                <Button Content="Run OCR (Searchable Layer)"
+                        Command="{Binding ActiveDocument.RunOcrOnCurrentPageCommand}"
+                        IsEnabled="{Binding !ActiveDocument.IsOcrRunning}"
+                        Padding="10,5"
+                        ToolTip.Tip="Run offline Tesseract OCR on the current page to add an invisible searchable text layer" />
+
+                <Button Content="Edit Scanned Text (OCR)"
+                        Command="{Binding ActiveDocument.EditScannedTextOnCurrentPageCommand}"
+                        IsEnabled="{Binding !ActiveDocument.IsOcrRunning}"
+                        Padding="10,5"
+                        ToolTip.Tip="Detect text on scanned pages, mask background, and replace with editable text" />
+
+                <Button Content="Delete Object"
+                        Command="{Binding ActiveDocument.DeleteSelectedEditableObjectCommand}"
+                        IsVisible="{Binding ActiveDocument.HasSelectedEditableObject}"
+                        Background="#991B1B"
+                        Foreground="#FFFFFF"
+                        Padding="10,5" />
+              </StackPanel>
+            </StackPanel>
+
+            <!-- PROTECT RIBBON (Phase 8: True Redaction, Metadata Scrubber, Optimization, AES-256) -->
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsProtectRibbon}">
+              <TextBlock Text="Open a PDF to use redaction, metadata scrubbing, optimization, and AES-256 encryption."
+                         IsVisible="{Binding !HasActiveDocument}"
+                         VerticalAlignment="Center"
+                         Opacity="0.7"
+                         FontSize="12" />
+
+              <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasActiveDocument}">
+                <Button Content="Mark Redaction"
+                        Command="{Binding ActiveDocument.SelectToolCommand}"
+                        CommandParameter="Redaction"
+                        Background="#991B1B"
+                        Foreground="#FFFFFF"
+                        Padding="10,5"
+                        CornerRadius="5"
+                        ToolTip.Tip="Drag over sensitive content, then Save to permanently strip underlying text/objects" />
+
+                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
+
+                <Button Content="Scrub Metadata..."
+                        Click="OnScrubMetadataClick"
+                        Padding="10,5"
+                        ToolTip.Tip="One-click removal of Author, Title, Creator, Timestamps, and hidden XMP metadata" />
+
+                <Button Content="Optimize Size..."
+                        Click="OnOptimizePdfClick"
+                        Padding="10,5"
+                        ToolTip.Tip="Strip unused PDF objects and compress streams to reduce file size" />
+
+                <Button Content="Encrypt (AES-256)..."
+                        Click="OnEncryptPdfClick"
+                        Padding="10,5"
+                        ToolTip.Tip="Protect PDF with AES-256 password encryption and print/copy permissions" />
+              </StackPanel>
+            </StackPanel>
           </Grid>
         </ScrollViewer>
       </Border>
@@ -598,6 +661,40 @@
               <Button Content="REVIEWED" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="REVIEWED" FontSize="10" Padding="6,3" Margin="2" />
             </WrapPanel>
 
+            <!-- Selected PDF Object Editor (Phase 7) -->
+            <StackPanel Spacing="6" IsVisible="{Binding ActiveDocument.HasSelectedEditableObject}" Margin="0,6,0,0">
+              <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="0,2" />
+              <TextBlock Text="Selected PDF Object" FontSize="12" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding ActiveDocument.SelectedEditableObject.TypeLabel}" FontSize="11" Opacity="0.75" />
+
+              <TextBox IsVisible="{Binding ActiveDocument.SelectedEditableObject.IsTextObject}"
+                       Text="{Binding ActiveDocument.SelectedEditableObject.Text, Mode=TwoWay}"
+                       AcceptsReturn="True"
+                       MinHeight="64"
+                       TextWrapping="Wrap"
+                       Watermark="Edit PDF text in place..." />
+
+              <TextBlock Text="Nudge Position" FontSize="11" Opacity="0.8" />
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button Content="←" Command="{Binding ActiveDocument.NudgeSelectedObjectLeftCommand}" Width="34" HorizontalContentAlignment="Center" />
+                <Button Content="↑" Command="{Binding ActiveDocument.NudgeSelectedObjectUpCommand}" Width="34" HorizontalContentAlignment="Center" />
+                <Button Content="↓" Command="{Binding ActiveDocument.NudgeSelectedObjectDownCommand}" Width="34" HorizontalContentAlignment="Center" />
+                <Button Content="→" Command="{Binding ActiveDocument.NudgeSelectedObjectRightCommand}" Width="34" HorizontalContentAlignment="Center" />
+                <Button Content="↻ 90°" Command="{Binding ActiveDocument.RotateSelectedObject90Command}" Padding="8,4" />
+              </StackPanel>
+
+              <TextBlock Text="{Binding ActiveDocument.SelectedEditableObject.Scale, StringFormat='Scale: {0:P0}'}" FontSize="11" Opacity="0.8" />
+              <Slider Minimum="0.25" Maximum="3.0" Value="{Binding ActiveDocument.SelectedEditableObject.Scale, Mode=TwoWay}" />
+
+              <Button Content="Delete PDF Object"
+                      Command="{Binding ActiveDocument.DeleteSelectedEditableObjectCommand}"
+                      Background="#991B1B"
+                      Foreground="#FFFFFF"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Padding="8,5" />
+            </StackPanel>
+
             <!-- Selected Annotation Editor -->
             <StackPanel Spacing="6" IsVisible="{Binding ActiveDocument.HasSelectedAnnotation}" Margin="0,6,0,0">
               <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="0,2" />
@@ -741,6 +838,35 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <!-- Interactive Direct PDF Object Edit Boxes (Phase 7) -->
+                    <ItemsControl ItemsSource="{Binding EditableObjects}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsEditContentMode, FallbackValue=False}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <Canvas />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.Styles>
+                        <Style Selector="ContentPresenter" x:DataType="vm:EditableObjectViewModel">
+                          <Setter Property="Canvas.Left" Value="{Binding X}" />
+                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                        </Style>
+                      </ItemsControl.Styles>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:EditableObjectViewModel">
+                          <Button Click="OnEditableObjectClick"
+                                  Tag="{Binding}"
+                                  IsVisible="{Binding !IsDeleted}"
+                                  Width="{Binding Width}"
+                                  Height="{Binding Height}"
+                                  Background="#2210B981"
+                                  BorderBrush="#10B981"
+                                  BorderThickness="1.5"
+                                  Padding="0"
+                                  ToolTip.Tip="{Binding TypeLabel}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <ItemsControl ItemsSource="{Binding SearchHighlights}"
                                   IsHitTestVisible="False">
                       <ItemsControl.ItemsPanel>
@@ -836,6 +962,35 @@
                                       Height="{Binding Height}"
                                       FontSize="12" />
                           </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- Interactive Direct PDF Object Edit Boxes (Phase 7) -->
+                    <ItemsControl ItemsSource="{Binding EditableObjects}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsEditContentMode, FallbackValue=False}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <Canvas />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.Styles>
+                        <Style Selector="ContentPresenter" x:DataType="vm:EditableObjectViewModel">
+                          <Setter Property="Canvas.Left" Value="{Binding X}" />
+                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                        </Style>
+                      </ItemsControl.Styles>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:EditableObjectViewModel">
+                          <Button Click="OnEditableObjectClick"
+                                  Tag="{Binding}"
+                                  IsVisible="{Binding !IsDeleted}"
+                                  Width="{Binding Width}"
+                                  Height="{Binding Height}"
+                                  Background="#2210B981"
+                                  BorderBrush="#10B981"
+                                  BorderThickness="1.5"
+                                  Padding="0"
+                                  ToolTip.Tip="{Binding TypeLabel}" />
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>

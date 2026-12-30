@@ -1,60 +1,51 @@
 # PDFDesk
 
-**PDFDesk** is a free, open-source, privacy-first cross-platform desktop PDF viewer and editor built with **C# (.NET)** and **Avalonia UI**.
+**PDFDesk** is a free, open-source, privacy-first cross-platform desktop PDF viewer and editor built with **C# (.NET 9)** and **Avalonia UI**.
 
 Designed as a fast, modern, watermark-free alternative to proprietary PDF suites like Adobe Acrobat Pro, PDFDesk performs **100% of its processing locally** on your machine—zero cloud uploads, zero telemetry, and zero paywalls.
 
 ---
 
-## Key Features (Planned)
+## Features
 
-- **Fast Native Viewing:** Smooth 60 FPS scrolling, tabbed interface, continuous/single/two-page layouts, virtualized rendering for 500+ page documents, Dark Mode, Invert Page Colors, thumbnails, bookmarks, and full-text search (`Ctrl+F`).
-- **Page Organization:** Drag-and-drop page reordering, rotation, deletion, blank page insertion, lossless merge/split, image export (PNG/JPG), and native printing.
-- **Annotations & Markup:** Highlight, underline, strikethrough, freehand ink, vector shapes, sticky notes, text boxes, images, stamps, headers/footers, and full Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
-- **Forms & E-Signatures:** Standard AcroForm filling and reusable signatures (draw, type-to-script, or upload PNG).
-- **Pro Editing & OCR:** Direct manipulation of existing PDF text, images, and vectors with automatic font fallback, plus offline Tesseract OCR for scanned PDFs.
-- **Privacy & Security:** True content redaction, AES-256 password encryption, one-click metadata scrubbing, and file size optimization.
+- **Fast Native Viewing:** Multi-document tabs, Continuous / Single / Two-Page Spread layouts, virtualized LRU page caching for 500+ page documents, Fit-to-Width / Fit-to-Page, Zoom slider & `Ctrl + Scroll`, **Middle-Mouse Hold-and-Drag Auto-Scroll**, Dark/Light UI themes, Invert Page Colors reading mode, clickable Thumbnails, hierarchical Outline/Bookmarks, and Full-Text Search (`Ctrl+F`) with live canvas highlights.
+- **Page Management, Export & Printing:** Drag-and-drop thumbnail reordering, Rotate (`90° CW`, `90° CCW`, `180°`), Insert Blank Page, Delete Page, Merge PDFs, Split/Extract page ranges (`1-3, 5, 8-10`), Save (`Ctrl+S`) / Save As (`Ctrl+Shift+S`) with zero watermarks, Export PNG/JPG, and native OS Printing (`Ctrl+P`).
+- **Annotations, Content Insertion & Undo/Redo:** Hardware-accelerated SkiaSharp canvas for Highlight, Underline, Strikethrough, Freehand Ink, Rectangles, Ellipses, Lines, Arrows, Sticky Notes (with Comments sidebar), Text Boxes, Stamps (`APPROVED`, `CONFIDENTIAL`, `DRAFT`, `REVIEWED`), Image Insertion, Headers/Footers/Page Numbers/Watermarks, Right Inspector Panel, and full Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+- **Interactive Forms & E-Signatures:** AcroForm detection & live interactive filling (text, multiline, checkboxes, radio buttons, dropdowns) with optional Flatten-on-Save, plus a 3-mode E-Signature Creator (**Draw**, **Type-to-Script**, **Upload PNG**) with local reusable Signature Library.
+- **Pro Editing & Offline OCR:** Direct PDFium object inspection & manipulation (move, scale, rotate, delete, in-place text block replacement with `TextBlockClusterer` & font fallback), plus offline **Tesseract OCR** embedding invisible searchable text layers and Edit Scanned Text mode.
+- **Privacy, Security & Optimization:** **True Redaction** (permanently strips underlying text/objects before painting black redaction bars), one-click **Metadata Scrubber**, **PDF File Optimization**, and **AES-256 Encryption** (via `qpdf`).
 
 ---
 
 ## Tech Stack & Architecture
 
-PDFDesk uses a modular, decoupled architecture to maintain native desktop performance while staying ready for future WebAssembly (WASM) expansion:
-
 | Layer | Project | Responsibility |
 | :--- | :--- | :--- |
-| **Core** | `PDFDesk.Core` | Pure C# domain models, Undo/Redo command stack, `CoordinateMapper`, and engine interfaces (zero UI dependencies). |
-| **Engines** | `PDFDesk.Engines` | Async native interop wrappers for **PDFium** (rendering & object editing), **qpdf** (merge/split/encryption), and **Tesseract OCR**. |
-| **Desktop UI** | `PDFDesk.Desktop` | Cross-platform **Avalonia UI** app (MVVM via `CommunityToolkit.Mvvm`) with **SkiaSharp** interactive canvas overlays. |
-| **Tests** | `PDFDesk.Tests` | Unit, integration, and round-trip PDF verification tests. |
+| **Core** | `src/PDFDesk.Core` | Pure C# domain models, Undo/Redo `CommandHistory`, `CoordinateMapper`, `LruCache`, `PageRangeParser`, `TextBlockClusterer`, and engine interfaces (**zero UI or native dependencies** — WASM-ready). |
+| **Engines** | `src/PDFDesk.Engines` | Async native interop wrappers for **PDFium** (`PDFiumCore`), **qpdf**, and **Tesseract OCR**. |
+| **Desktop UI** | `src/PDFDesk.Desktop` | Cross-platform **Avalonia UI** app (MVVM via `CommunityToolkit.Mvvm` + DI) with **SkiaSharp** interactive canvas overlays. |
+| **Tests** | `tests/PDFDesk.Tests` | Unit, integration, round-trip persistence, redaction, OCR, and 50-PDF benchmark tests. |
 
 ---
 
 ## Documentation
 
-- [Product Requirements Document (PRD)](./docs/pdfdesk_product_requirements_document.md) — Full vision, personas, functional/non-functional requirements, and engineering challenges.
-- [Development Phases & Roadmap](./docs/development_phases.md) — Step-by-step 8-phase implementation guide with starting points, objectives, and completion criteria for each phase.
-
----
-
-## Prerequisites
-
-- [.NET 9 SDK](https://dotnet.microsoft.com/download) (or .NET 8+)
-- Git
-- Supported OS: Windows 10/11 (x64/ARM64), macOS 13+ (Apple Silicon/Intel), or Linux (x64)
+- [Product Requirements Document (PRD)](./docs/pdfdesk_product_requirements_document.md)
+- [Development Phases & Roadmap (Phases 1–8)](./docs/development_phases.md)
 
 ---
 
 ## Getting Started
 
-> **Status:** Planning & Documentation complete. Implementation begins at **Phase 1** in [docs/development_phases.md](./docs/development_phases.md).
+### Prerequisites
+- [.NET 9 SDK](https://dotnet.microsoft.com/download)
+- Optional: [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) (for offline OCR) and [qpdf](https://qpdf.sourceforge.io/) (for AES-256 encryption & linearization)
 
-Once the solution is scaffolded in Phase 1, you will be able to build and run PDFDesk with:
-
+### Build, Test & Run
 ```bash
-dotnet restore
-dotnet build
-dotnet test
+dotnet restore PDFDesk.sln
+dotnet build PDFDesk.sln
+dotnet test PDFDesk.sln
 dotnet run --project src/PDFDesk.Desktop
 ```
 
@@ -62,4 +53,4 @@ dotnet run --project src/PDFDesk.Desktop
 
 ## License
 
-Open Source — MIT or Apache-2.0 (all bundled third-party engines use permissive MIT, Apache-2.0, or BSD licenses).
+MIT License — see [LICENSE](./LICENSE). All bundled third-party dependencies use permissive licenses (MIT, Apache-2.0, BSD).

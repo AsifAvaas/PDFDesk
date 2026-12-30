@@ -22,7 +22,9 @@ public sealed record PagePlanEntry(
     double BlankHeightPoints = 792,
     IReadOnlyList<PdfAnnotation>? Annotations = null,
     IReadOnlyList<PdfFormField>? FormFields = null,
-    bool FlattenForms = false);
+    bool FlattenForms = false,
+    IReadOnlyList<PageObjectEdit>? ObjectEdits = null,
+    OcrPageResult? OcrOverlay = null);
 
 /// <summary>
 /// Abstraction for lossless structural and annotation-level PDF editing.
@@ -63,13 +65,51 @@ public interface IPdfEditor
         IReadOnlyList<int> pageIndices,
         string outputPath,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Permanently strips all document metadata (Author, Title, Creator, Producer, Timestamps, XMP)
+    /// into a clean output PDF file.
+    /// </summary>
+    Task ScrubMetadataAsync(
+        string inputPath,
+        string outputPath,
+        string? password = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Strips unused PDF objects and recompresses streams to reduce file size.
+    /// </summary>
+    Task<PdfOptimizationResult> OptimizeAsync(
+        string inputPath,
+        string outputPath,
+        string? password = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Encrypts a PDF with AES-256 password protection and permission restrictions (requires <c>qpdf</c>).
+    /// </summary>
+    Task EncryptAsync(
+        string inputPath,
+        string outputPath,
+        PdfSecurityOptions securityOptions,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes password protection from an encrypted PDF (requires <c>qpdf</c>).
+    /// </summary>
+    Task DecryptAsync(
+        string inputPath,
+        string outputPath,
+        string password,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// Abstraction for offline OCR text recognition on scanned PDF pages (implemented in Phase 7).
+/// Abstraction for offline OCR text recognition on scanned PDF pages.
 /// </summary>
 public interface IOcrEngine
 {
     bool IsAvailable { get; }
     Task<string> RecognizePageAsync(RenderedPageBitmap pageImage, string language = "eng", CancellationToken cancellationToken = default);
+    Task<OcrPageResult> RecognizePageWithBoxesAsync(RenderedPageBitmap pageImage, string language = "eng", CancellationToken cancellationToken = default);
 }

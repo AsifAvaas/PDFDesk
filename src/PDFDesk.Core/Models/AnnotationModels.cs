@@ -19,7 +19,8 @@ public enum AnnotationTool
     StickyNote,
     TextBox,
     Image,
-    Stamp
+    Stamp,
+    Redaction
 }
 
 /// <summary>

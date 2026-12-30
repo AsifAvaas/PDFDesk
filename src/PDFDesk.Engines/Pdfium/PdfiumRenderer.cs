@@ -453,6 +453,104 @@ public sealed class PdfiumRenderer : IPdfRenderer
         }, cancellationToken);
     }
 
+    public Task<IReadOnlyList<PdfPageObjectInfo>> GetPageObjectsAsync(
+        int pageIndex,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return Task.Run<IReadOnlyList<PdfPageObjectInfo>>(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            lock (PdfiumEngineInitializer.NativeLock)
+            {
+                EnsureDocumentOpen();
+                ValidatePageIndex(pageIndex);
+
+                var objects = new List<PdfPageObjectInfo>();
+                var page = fpdfview.FPDF_LoadPage(_document!, pageIndex);
+                if (page is null || page.__Instance == IntPtr.Zero)
+                {
+                    return objects;
+                }
+
+                FpdfTextpageT? textPage = null;
+                try
+                {
+                    textPage = fpdf_text.FPDFTextLoadPage(page);
+                    var count = fpdf_edit.FPDFPageCountObjects(page);
+
+                    for (var i = 0; i < count; i++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        var obj = fpdf_edit.FPDFPageGetObject(page, i);
+                        if (obj is null || obj.__Instance == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        var rawType = fpdf_edit.FPDFPageObjGetType(obj);
+                        var objType = Enum.IsDefined(typeof(PdfPageObjectType), rawType)
+                            ? (PdfPageObjectType)rawType
+                            : PdfPageObjectType.Unknown;
+
+                        float left = 0, bottom = 0, right = 0, top = 0;
+                        if (fpdf_edit.FPDFPageObjGetBounds(obj, ref left, ref bottom, ref right, ref top) == 0)
+                        {
+                            continue;
+                        }
+
+                        var width = Math.Max(0, right - left);
+                        var height = Math.Max(0, top - bottom);
+                        if (width <= 0.5 && height <= 0.5)
+                        {
+                            continue;
+                        }
+
+                        var text = string.Empty;
+                        var fontSize = 12.0;
+                        if (objType == PdfPageObjectType.Text)
+                        {
+                            float fs = 12f;
+                            if (fpdf_edit.FPDFTextObjGetFontSize(obj, ref fs) != 0 && fs > 0)
+                            {
+                                fontSize = fs;
+                            }
+
+                            if (textPage is not null && textPage.__Instance != IntPtr.Zero)
+                            {
+                                var objRef = obj;
+                                var tpRef = textPage;
+                                text = ReadFormStringUnsafe((ref ushort buf, ulong len) =>
+                                    fpdf_edit.FPDFTextObjGetText(objRef, tpRef, ref buf, len));
+                            }
+                        }
+
+                        objects.Add(new PdfPageObjectInfo(
+                            ObjectIndex: i,
+                            ObjectType: objType,
+                            PdfBounds: new Rect2D(left, bottom, width, height),
+                            Text: text,
+                            FontSize: fontSize));
+                    }
+                }
+                finally
+                {
+                    if (textPage is not null && textPage.__Instance != IntPtr.Zero)
+                    {
+                        fpdf_text.FPDFTextClosePage(textPage);
+                    }
+
+                    fpdfview.FPDF_ClosePage(page);
+                }
+
+                return objects;
+            }
+        }, cancellationToken);
+    }
+
     private delegate ulong PdfiumUtf16Reader(ref ushort buffer, ulong byteLength);
 
     private static string ReadFormStringUnsafe(PdfiumUtf16Reader reader)

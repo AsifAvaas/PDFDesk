@@ -13,7 +13,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private readonly Func<IPdfRenderer> _rendererFactory;
     private readonly IPdfEditor _pdfEditor;
+    private readonly IOcrEngine _ocrEngine;
     private readonly CoordinateMapper _coordinateMapper;
+    private readonly TextBlockClusterer _textBlockClusterer;
 
     public ObservableCollection<DocumentViewModel> OpenDocuments { get; } = [];
 
@@ -59,14 +61,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public MainWindowViewModel(
         Func<IPdfRenderer> rendererFactory,
         IPdfEditor pdfEditor,
-        CoordinateMapper coordinateMapper)
+        IOcrEngine ocrEngine,
+        CoordinateMapper coordinateMapper,
+        TextBlockClusterer textBlockClusterer)
     {
         _rendererFactory = rendererFactory;
         _pdfEditor = pdfEditor;
+        _ocrEngine = ocrEngine;
         _coordinateMapper = coordinateMapper;
-        _engineStatus = _pdfEditor.IsQpdfAvailable
-            ? "PDFium + qpdf: Ready"
-            : "PDFium Engine: Ready";
+        _textBlockClusterer = textBlockClusterer;
+
+        var engines = new List<string> { "PDFium" };
+        if (_pdfEditor.IsQpdfAvailable) engines.Add("qpdf");
+        if (_ocrEngine.IsAvailable) engines.Add("Tesseract");
+        _engineStatus = $"{string.Join(" + ", engines)}: Ready";
     }
 
     partial void OnActiveDocumentChanged(DocumentViewModel? value)
@@ -116,7 +124,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         var renderer = _rendererFactory();
-        var docVm = new DocumentViewModel(renderer, _pdfEditor, _coordinateMapper, InvertPageColors);
+        var docVm = new DocumentViewModel(renderer, _pdfEditor, _ocrEngine, _coordinateMapper, _textBlockClusterer, InvertPageColors);
 
         try
         {

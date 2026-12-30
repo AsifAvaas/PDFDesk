@@ -53,6 +53,13 @@ public interface IPdfRenderer : IDisposable
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Inspects existing native PDF objects (text runs, images, vector paths) on the specified 0-based page index.
+    /// </summary>
+    Task<IReadOnlyList<PdfPageObjectInfo>> GetPageObjectsAsync(
+        int pageIndex,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Closes the currently open document, if any.
     /// </summary>
     void CloseDocument();

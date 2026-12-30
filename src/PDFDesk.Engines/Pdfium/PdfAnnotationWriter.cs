@@ -24,13 +24,34 @@ internal static class PdfAnnotationWriter
         IReadOnlyList<PdfAnnotation>? annotations,
         DocumentOverlayOptions? overlayOptions,
         IReadOnlyList<PdfFormField>? formFields = null,
-        bool flattenForms = false)
+        bool flattenForms = false,
+        IReadOnlyList<PageObjectEdit>? objectEdits = null,
+        OcrPageResult? ocrOverlay = null)
     {
         var modified = false;
 
+        if (objectEdits is { Count: > 0 })
+        {
+            ApplyPageObjectEditsUnsafe(doc, page, objectEdits);
+            modified = true;
+        }
+
+        if (ocrOverlay is { Words.Count: > 0 })
+        {
+            ApplyOcrTextLayerUnsafe(doc, page, ocrOverlay);
+            modified = true;
+        }
+
         if (annotations is { Count: > 0 })
         {
-            foreach (var annotation in annotations)
+            var redactions = annotations.Where(a => a.Type == AnnotationTool.Redaction).ToList();
+            if (redactions.Count > 0)
+            {
+                ApplyTrueRedactionsUnsafe(page, redactions);
+                modified = true;
+            }
+
+            foreach (var annotation in annotations.Where(a => a.Type != AnnotationTool.Redaction))
             {
                 WriteAnnotationUnsafe(doc, page, annotation);
                 modified = true;
@@ -52,6 +73,205 @@ internal static class PdfAnnotationWriter
         if (modified)
         {
             fpdf_edit.FPDFPageGenerateContent(page);
+        }
+    }
+
+    private static void ApplyTrueRedactionsUnsafe(FpdfPageT page, List<PdfAnnotation> redactions)
+    {
+        // Step 1: Permanently remove all underlying PDF objects (text, images, vectors) intersecting any redaction zone
+        var toRemove = new List<FpdfPageobjectT>();
+        var objCount = fpdf_edit.FPDFPageCountObjects(page);
+
+        for (var i = 0; i < objCount; i++)
+        {
+            var obj = fpdf_edit.FPDFPageGetObject(page, i);
+            if (obj is null || obj.__Instance == IntPtr.Zero)
+            {
+                continue;
+            }
+
+            float left = 0, bottom = 0, right = 0, top = 0;
+            if (fpdf_edit.FPDFPageObjGetBounds(obj, ref left, ref bottom, ref right, ref top) == 0)
+            {
+                continue;
+            }
+
+            var objRect = new Rect2D(left, bottom, Math.Max(0, right - left), Math.Max(0, top - bottom));
+            if (redactions.Any(r => RectsIntersect(objRect, r.PdfBounds)))
+            {
+                toRemove.Add(obj);
+            }
+        }
+
+        foreach (var obj in toRemove)
+        {
+            fpdf_edit.FPDFPageRemoveObject(page, obj);
+        }
+
+        // Step 2: Paint solid opaque black redaction bars over the cleared regions
+        foreach (var redaction in redactions)
+        {
+            var bar = fpdf_edit.FPDFPageObjCreateNewRect(
+                (float)redaction.PdfBounds.X,
+                (float)redaction.PdfBounds.Y,
+                (float)Math.Max(2, redaction.PdfBounds.Width),
+                (float)Math.Max(2, redaction.PdfBounds.Height));
+            if (bar is not null && bar.__Instance != IntPtr.Zero)
+            {
+                fpdf_edit.FPDFPageObjSetFillColor(bar, 0, 0, 0, 255);
+                fpdf_edit.FPDFPathSetDrawMode(bar, FillModeWinding, stroke: 0);
+                fpdf_edit.FPDFPageInsertObject(page, bar);
+            }
+        }
+    }
+
+    private static bool RectsIntersect(Rect2D a, Rect2D b) =>
+        a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;
+
+    private static void ApplyPageObjectEditsUnsafe(
+        FpdfDocumentT doc,
+        FpdfPageT page,
+        IReadOnlyList<PageObjectEdit> edits)
+    {
+        var objectsToRemove = new List<FpdfPageobjectT>();
+        var totalObjects = fpdf_edit.FPDFPageCountObjects(page);
+
+        foreach (var edit in edits)
+        {
+            var isTextReplacement = edit.ReplacementText is not null;
+
+            if (edit.IsDeleted || isTextReplacement)
+            {
+                foreach (var idx in edit.ObjectIndices)
+                {
+                    if (idx >= 0 && idx < totalObjects)
+                    {
+                        var obj = fpdf_edit.FPDFPageGetObject(page, idx);
+                        if (obj is not null && obj.__Instance != IntPtr.Zero)
+                        {
+                            objectsToRemove.Add(obj);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // Direct move / scale / rotate on existing PDF objects
+                var cx = edit.OriginalPdfBounds.X + edit.OriginalPdfBounds.Width * 0.5;
+                var cy = edit.OriginalPdfBounds.Y + edit.OriginalPdfBounds.Height * 0.5;
+                var rad = -edit.RotationDegrees * Math.PI / 180.0;
+                var cos = Math.Cos(rad);
+                var sin = Math.Sin(rad);
+                var sx = Math.Clamp(edit.ScaleX, 0.1, 10.0);
+                var sy = Math.Clamp(edit.ScaleY, 0.1, 10.0);
+
+                // Affine transform: translate(-cx, -cy) -> scale -> rotate -> translate(cx + dx, cy + dy)
+                var a = sx * cos;
+                var b = sx * sin;
+                var c = -sy * sin;
+                var d = sy * cos;
+                var e = (cx + edit.DeltaX) - (a * cx + c * cy);
+                var f = (cy + edit.DeltaY) - (b * cx + d * cy);
+
+                foreach (var idx in edit.ObjectIndices)
+                {
+                    if (idx >= 0 && idx < totalObjects)
+                    {
+                        var obj = fpdf_edit.FPDFPageGetObject(page, idx);
+                        if (obj is not null && obj.__Instance != IntPtr.Zero)
+                        {
+                            fpdf_edit.FPDFPageObjTransform(obj, a, b, c, d, e, f);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Remove deleted or replaced native objects cleanly
+        foreach (var obj in objectsToRemove)
+        {
+            fpdf_edit.FPDFPageRemoveObject(page, obj);
+        }
+
+        // Insert replacement text blocks using metric-compatible standard Helvetica font fallback
+        foreach (var edit in edits.Where(e => !e.IsDeleted && e.ReplacementText is not null))
+        {
+            var bounds = edit.OriginalPdfBounds;
+            var targetX = bounds.X + edit.DeltaX;
+            var targetY = bounds.Y + edit.DeltaY;
+
+            if (edit.MaskOriginalBackground)
+            {
+                var mask = fpdf_edit.FPDFPageObjCreateNewRect(
+                    (float)(bounds.X - 2),
+                    (float)(bounds.Y - 2),
+                    (float)(bounds.Width + 4),
+                    (float)(bounds.Height + 4));
+                if (mask is not null && mask.__Instance != IntPtr.Zero)
+                {
+                    fpdf_edit.FPDFPageObjSetFillColor(mask, 255, 255, 255, 255);
+                    fpdf_edit.FPDFPathSetDrawMode(mask, FillModeWinding, stroke: 0);
+                    fpdf_edit.FPDFPageInsertObject(page, mask);
+                }
+            }
+
+            var fontSize = (float)Math.Clamp(edit.FontSize, 6, 96);
+            var wrappedLines = TextBlockClusterer.WrapText(edit.ReplacementText!, bounds.Width, fontSize);
+            var topY = targetY + Math.Max(fontSize, bounds.Height) - fontSize;
+
+            for (var i = 0; i < wrappedLines.Count; i++)
+            {
+                if (string.IsNullOrEmpty(wrappedLines[i]))
+                {
+                    continue;
+                }
+
+                InsertTextObjectUnsafe(
+                    doc,
+                    page,
+                    wrappedLines[i],
+                    fontSize,
+                    targetX,
+                    topY - i * (fontSize * 1.25),
+                    20, 20, 20, 255);
+            }
+        }
+    }
+
+    private static void ApplyOcrTextLayerUnsafe(FpdfDocumentT doc, FpdfPageT page, OcrPageResult ocr)
+    {
+        if (ocr.ImageWidth <= 0 || ocr.ImageHeight <= 0)
+        {
+            return;
+        }
+
+        var pageWidth = fpdfview.FPDF_GetPageWidth(page);
+        var pageHeight = fpdfview.FPDF_GetPageHeight(page);
+        var scaleX = pageWidth / ocr.ImageWidth;
+        var scaleY = pageHeight / ocr.ImageHeight;
+
+        foreach (var word in ocr.Words)
+        {
+            if (string.IsNullOrWhiteSpace(word.Text))
+            {
+                continue;
+            }
+
+            var pdfX = word.PixelBounds.X * scaleX;
+            var pdfH = Math.Max(6.0, word.PixelBounds.Height * scaleY);
+            var pdfY = pageHeight - ((word.PixelBounds.Y + word.PixelBounds.Height) * scaleY);
+
+            var textObj = fpdf_edit.FPDFPageObjNewTextObj(doc, "Helvetica", (float)Math.Clamp(pdfH * 0.9, 6, 72));
+            if (textObj is null || textObj.__Instance == IntPtr.Zero)
+            {
+                continue;
+            }
+
+            var utf16 = ToNullTerminatedUtf16(word.Text);
+            fpdf_edit.FPDFTextSetText(textObj, ref utf16[0]);
+            fpdf_edit.FPDFTextObjSetTextRenderMode(textObj, FPDF_TEXT_RENDERMODE.FPDF_TEXTRENDERMODE_INVISIBLE);
+            fpdf_edit.FPDFPageObjTransform(textObj, 1, 0, 0, 1, pdfX, pdfY);
+            fpdf_edit.FPDFPageInsertObject(page, textObj);
         }
     }
 
