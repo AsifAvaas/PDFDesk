@@ -2180,7 +2180,14 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 
         ViewMode = mode;
         RebuildDisplayedPages();
-        await RenderVisibleRangeAsync();
+        if (mode == PdfViewMode.TwoPageSpread && Pages.Count > 0)
+        {
+            await FitToWidthAsync();
+        }
+        else
+        {
+            await RenderVisibleRangeAsync();
+        }
     }
 
     [RelayCommand]
@@ -2356,11 +2363,9 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
                 break;
 
             case PdfViewMode.TwoPageSpread:
-                var pairStart = ((Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)) / 2) * 2;
-                DisplayedPages.Add(Pages[pairStart]);
-                if (pairStart + 1 < Pages.Count)
+                foreach (var p in Pages)
                 {
-                    DisplayedPages.Add(Pages[pairStart + 1]);
+                    DisplayedPages.Add(p);
                 }
                 break;
         }
@@ -2513,11 +2518,20 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             return (0, -1);
         }
 
-        if (ViewMode != PdfViewMode.Continuous)
+        if (ViewMode == PdfViewMode.SinglePage)
         {
             var first = DisplayedPages.Count > 0 ? DisplayedPages[0].PageIndex : 0;
             var last = DisplayedPages.Count > 0 ? DisplayedPages[^1].PageIndex : 0;
             return (first, last);
+        }
+
+        if (ViewMode == PdfViewMode.TwoPageSpread)
+        {
+            var firstSpread = FindPageIndexAtOffset(_lastScrollOffsetY);
+            var lastSpread = FindPageIndexAtOffset(_lastScrollOffsetY + _lastViewportHeight);
+            var startPair = Math.Max(0, firstSpread - 4);
+            var endPair = Math.Min(Pages.Count - 1, lastSpread + 5);
+            return (startPair, endPair);
         }
 
         var firstVisible = FindPageIndexAtOffset(_lastScrollOffsetY);
@@ -2531,6 +2545,25 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     private int FindPageIndexAtOffset(double offsetY)
     {
         var y = 0.0;
+        if (ViewMode == PdfViewMode.TwoPageSpread)
+        {
+            for (var i = 0; i < Pages.Count; i += 2)
+            {
+                var rowH = i + 1 < Pages.Count
+                    ? Math.Max(Pages[i].DisplayHeight, Pages[i + 1].DisplayHeight)
+                    : Pages[i].DisplayHeight;
+                var blockHeight = rowH + PageVerticalSpacing;
+                if (offsetY < y + blockHeight)
+                {
+                    return i;
+                }
+
+                y += blockHeight;
+            }
+
+            return Math.Max(0, Pages.Count - 1);
+        }
+
         for (var i = 0; i < Pages.Count; i++)
         {
             var blockHeight = Pages[i].DisplayHeight + PageVerticalSpacing;
@@ -2548,6 +2581,21 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     private double ComputePageOffsetY(int pageIndex)
     {
         var y = 0.0;
+        if (ViewMode == PdfViewMode.TwoPageSpread)
+        {
+            var targetRow = pageIndex / 2;
+            for (var row = 0; row < targetRow && row * 2 < Pages.Count; row++)
+            {
+                var idx = row * 2;
+                var rowH = idx + 1 < Pages.Count
+                    ? Math.Max(Pages[idx].DisplayHeight, Pages[idx + 1].DisplayHeight)
+                    : Pages[idx].DisplayHeight;
+                y += rowH + PageVerticalSpacing;
+            }
+
+            return y;
+        }
+
         for (var i = 0; i < pageIndex && i < Pages.Count; i++)
         {
             y += Pages[i].DisplayHeight + PageVerticalSpacing;

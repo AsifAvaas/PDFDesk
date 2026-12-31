@@ -1152,10 +1152,13 @@
                     IsVisible="{Binding HasActiveDocument}"
                     HorizontalScrollBarVisibility="Auto"
                     VerticalScrollBarVisibility="Auto"
+                    AllowAutoHide="False"
                     ScrollChanged="OnDocumentScrollChanged"
-                    SizeChanged="OnDocumentViewportSizeChanged"
-                    Padding="64,20,24,24">
-        <Grid HorizontalAlignment="Center">
+                    SizeChanged="OnDocumentViewportSizeChanged">
+        <Border Padding="64,20,48,28"
+                HorizontalAlignment="Left"
+                MinWidth="{Binding #DocumentScrollViewer.Viewport.Width}">
+          <Grid HorizontalAlignment="Center">
           <!-- Continuous & Single Page Stack -->
           <ItemsControl ItemsSource="{Binding ActiveDocument.DisplayedPages}"
                         IsVisible="{Binding !ActiveDocument.IsTwoPageMode, FallbackValue=True}"
@@ -1456,16 +1459,22 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <!-- Two-Page Spread Layout -->
+          <!-- Two-Page Spread Layout (scrollable 2-column book view) -->
           <ItemsControl ItemsSource="{Binding ActiveDocument.DisplayedPages}"
                         IsVisible="{Binding ActiveDocument.IsTwoPageMode, FallbackValue=False}"
                         HorizontalAlignment="Center">
             <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="16" /></ItemsPanelTemplate>
+              <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PdfPageViewModel">
-                <Border Background="#FFFFFF" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" BoxShadow="0 2 14 0 #33000000" VerticalAlignment="Top">
+                <Border Background="#FFFFFF"
+                        Width="{Binding DisplayWidth}"
+                        Height="{Binding DisplayHeight}"
+                        Margin="8"
+                        BoxShadow="0 2 14 0 #33000000"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top">
                   <Grid>
                     <Image Source="{Binding Image}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
                     <controls:AnnotationOverlayControl Page="{Binding}" Document="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" />
@@ -1474,7 +1483,8 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </Grid>
+          </Grid>
+        </Border>
       </ScrollViewer>
 
       <!-- Floating Vertical Quick-Action Tool Pill on Left Edge of Canvas (exact Acrobat signature pill) -->

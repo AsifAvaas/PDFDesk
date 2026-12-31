@@ -22,6 +22,8 @@ public partial class MainWindow : Window
 
     private DocumentViewModel? _subscribedDocument;
     private bool _isSyncingZoomSlider;
+    private bool _allowCloseWithoutPrompt;
+    private bool _isHandlingClosePrompt;
 
     // Thumbnail drag-and-drop state
     private Point _thumbnailDragStart;
@@ -57,7 +59,60 @@ public partial class MainWindow : Window
         DocumentScrollViewer.PointerCaptureLost += (_, _) => StopAutoScroll();
 
         KeyDown += OnWindowKeyDown;
+        Closing += OnWindowClosing;
         DataContextChanged += OnWindowDataContextChanged;
+    }
+
+    private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_allowCloseWithoutPrompt || ViewModel is null)
+        {
+            return;
+        }
+
+        var unsavedDocs = ViewModel.OpenDocuments.Where(d => d.HasUnsavedChanges).ToList();
+        if (unsavedDocs.Count == 0)
+        {
+            return;
+        }
+
+        // Cancel immediate close so we can asynchronously ask the user for each unsaved document
+        e.Cancel = true;
+
+        if (_isHandlingClosePrompt)
+        {
+            return;
+        }
+
+        _isHandlingClosePrompt = true;
+        try
+        {
+            foreach (var doc in unsavedDocs)
+            {
+                doc.EndInlineEdit();
+                var choice = await ShowUnsavedChangesDialogAsync(doc.FileName);
+                if (choice == "Cancel")
+                {
+                    return;
+                }
+
+                if (choice == "Save")
+                {
+                    await doc.SaveAsync();
+                }
+            }
+
+            _allowCloseWithoutPrompt = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ErrorMessage = $"Could not save before closing: {ex.Message}";
+        }
+        finally
+        {
+            _isHandlingClosePrompt = false;
+        }
     }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
@@ -1224,6 +1279,14 @@ public partial class MainWindow : Window
             e.Handled = true;
             var delta = e.Delta.Y > 0 ? 0.25 : -0.25;
             await doc.SetZoomAsync(doc.ZoomLevel + delta);
+        }
+        else if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            var maxX = Math.Max(0, DocumentScrollViewer.Extent.Width - DocumentScrollViewer.Viewport.Width);
+            var stepX = (e.Delta.Y != 0 ? -e.Delta.Y : -e.Delta.X) * 60.0;
+            var nextX = Math.Clamp(DocumentScrollViewer.Offset.X + stepX, 0, maxX);
+            DocumentScrollViewer.Offset = new Vector(nextX, DocumentScrollViewer.Offset.Y);
         }
     }
 
