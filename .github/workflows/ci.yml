@@ -102,7 +102,7 @@ jobs:
           generate_release_notes: true
           body: |
             <div align="center">
-              <img src="https://raw.githubusercontent.com/AsifAvaas/PDFDesk/main/docs/assets/banner.jpg" alt="PDFDesk" width="760" />
+              <img src="https://raw.githubusercontent.com/AsifAvaas/PDFDesk/main/docs/assets/banner.png" alt="PDFDesk" width="760" />
             </div>
 
             ## 📥 Download PDFDesk ${{ github.ref_name }}
@@ -112,7 +112,7 @@ jobs:
             | Platform | Archive | Quick Start |
             | :--- | :--- | :--- |
             | **Windows (x64)** | `PDFDesk-${{ github.ref_name }}-win-x64.zip` | Unzip and double-click **`PDFDesk.exe`** |
-            | **macOS (Apple Silicon)** | `PDFDesk-${{ github.ref_name }}-osx-arm64.tar.gz` | Extract and run `./PDFDesk` |
+            | **macOS (Apple Silicon)** | `PDFDesk-${{ github.ref_name }}-osx-arm64.tar.gz` | Extract, run `xattr -cr PDFDesk-osx-arm64` once, then `./PDFDesk-osx-arm64/PDFDesk` |
             | **Linux (x64)** | `PDFDesk-${{ github.ref_name }}-linux-x64.tar.gz` | Extract and run `./PDFDesk` |
 
             ---

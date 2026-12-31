@@ -29,10 +29,39 @@ public partial class App : Application
         {
             desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnMainWindowClose;
             var mainViewModel = Services.GetRequiredService<MainWindowViewModel>();
-            desktop.MainWindow = new MainWindow
+            var mainWindow = new MainWindow
             {
                 DataContext = mainViewModel
             };
+            desktop.MainWindow = mainWindow;
+
+            var startupArgs = desktop.Args?.ToArray() ?? [];
+            if (startupArgs.Length > 0)
+            {
+                mainWindow.Opened += async (_, _) =>
+                {
+                    foreach (var rawArg in startupArgs)
+                    {
+                        if (string.IsNullOrWhiteSpace(rawArg))
+                        {
+                            continue;
+                        }
+
+                        var candidate = rawArg.Trim().Trim('"');
+                        if (candidate.StartsWith("file://", StringComparison.OrdinalIgnoreCase) &&
+                            Uri.TryCreate(candidate, UriKind.Absolute, out var fileUri))
+                        {
+                            candidate = fileUri.LocalPath;
+                        }
+
+                        if (File.Exists(candidate) &&
+                            string.Equals(Path.GetExtension(candidate), ".pdf", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await mainViewModel.OpenDocumentFromPathAsync(candidate);
+                        }
+                    }
+                };
+            }
 
             desktop.Exit += (_, _) => mainViewModel.Dispose();
         }

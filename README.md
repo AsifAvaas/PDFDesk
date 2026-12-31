@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/assets/banner.jpg" alt="PDFDesk — Fast. Offline. Watermark-Free Desktop PDF Studio" width="100%" />
+<img src="./docs/assets/banner.png" alt="PDFDesk — Fast. Offline. Watermark-Free Desktop PDF Studio" width="100%" />
 
 <br /><br />
 
@@ -52,9 +52,9 @@ Self-contained builds include the .NET runtime and PDFium — **no extra runtime
 
 | Platform | Package | How to Run |
 | :--- | :--- | :--- |
-| **Windows (x64)** | [`PDFDesk-v1.0.0-win-x64.zip`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Unzip the archive and double-click **`PDFDesk.exe`** |
-| **macOS (Apple Silicon)** | [`PDFDesk-v1.0.0-osx-arm64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract the archive and run `./PDFDesk` |
-| **Linux (x64)** | [`PDFDesk-v1.0.0-linux-x64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract the archive and run `./PDFDesk` |
+| **Windows (x64)** | [`PDFDesk-win-x64.zip`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Unzip the archive and double-click **`PDFDesk.exe`** (also supports **Open with PDFDesk**) |
+| **macOS (Apple Silicon)** | [`PDFDesk-osx-arm64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract, run `xattr -cr PDFDesk-osx-arm64` once (unsigned app), then `./PDFDesk-osx-arm64/PDFDesk` |
+| **Linux (x64)** | [`PDFDesk-linux-x64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract and run `./PDFDesk-linux-x64/PDFDesk` |
 
 > **Browse all releases & checksums:** [GitHub Releases →](https://github.com/AsifAvaas/PDFDesk/releases)
 
