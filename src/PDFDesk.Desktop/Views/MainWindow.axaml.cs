@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PDFDesk.Core.Interfaces;
 using PDFDesk.Core.Models;
+using PDFDesk.Desktop.Services;
 using PDFDesk.Desktop.ViewModels;
 
 namespace PDFDesk.Desktop.Views;
@@ -24,6 +25,9 @@ public partial class MainWindow : Window
     private bool _isSyncingZoomSlider;
     private bool _allowCloseWithoutPrompt;
     private bool _isHandlingClosePrompt;
+    private double _lastNormalWidth = 1380;
+    private double _lastNormalHeight = 860;
+    private WindowState _initialWindowState = WindowState.Maximized;
 
     // Thumbnail drag-and-drop state
     private Point _thumbnailDragStart;
@@ -61,18 +65,50 @@ public partial class MainWindow : Window
         KeyDown += OnWindowKeyDown;
         Closing += OnWindowClosing;
         DataContextChanged += OnWindowDataContextChanged;
+
+        // Restore last saved window dimensions & Maximized/FullScreen/Windowed state
+        var savedState = WindowStateService.Load();
+        _lastNormalWidth = Math.Clamp(savedState.Width, 960, 4096);
+        _lastNormalHeight = Math.Clamp(savedState.Height, 580, 2160);
+        Width = _lastNormalWidth;
+        Height = _lastNormalHeight;
+
+        if (Enum.TryParse<WindowState>(savedState.WindowState, ignoreCase: true, out var parsedState) &&
+            parsedState != WindowState.Minimized)
+        {
+            _initialWindowState = parsedState;
+        }
+
+        Opened += (_, _) =>
+        {
+            if (_initialWindowState is WindowState.Maximized or WindowState.FullScreen)
+            {
+                WindowState = _initialWindowState;
+            }
+        };
+
+        Resized += (_, e) =>
+        {
+            if (WindowState == WindowState.Normal && e.ClientSize.Width >= 960 && e.ClientSize.Height >= 580)
+            {
+                _lastNormalWidth = e.ClientSize.Width;
+                _lastNormalHeight = e.ClientSize.Height;
+            }
+        };
     }
 
     private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_allowCloseWithoutPrompt || ViewModel is null)
         {
+            WindowStateService.Save(WindowState, _lastNormalWidth, _lastNormalHeight);
             return;
         }
 
         var unsavedDocs = ViewModel.OpenDocuments.Where(d => d.HasUnsavedChanges).ToList();
         if (unsavedDocs.Count == 0)
         {
+            WindowStateService.Save(WindowState, _lastNormalWidth, _lastNormalHeight);
             return;
         }
 
