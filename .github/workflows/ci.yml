@@ -89,25 +89,42 @@ jobs:
           path: downloaded-assets
           merge-multiple: true
 
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          cd downloaded-assets
+          sha256sum * > SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: PDFDesk ${{ github.ref_name }}
           generate_release_notes: true
           body: |
-            ## PDFDesk ${{ github.ref_name }} — Free, Offline, Watermark-Free Desktop PDF Editor
+            <div align="center">
+              <img src="https://raw.githubusercontent.com/AsifAvaas/PDFDesk/main/docs/assets/banner.jpg" alt="PDFDesk" width="760" />
+            </div>
 
-            ### Quick Start (No Runtime Install Needed!)
-            - **Windows (x64):** Download `PDFDesk-${{ github.ref_name }}-win-x64.zip`, extract it, and double-click **`PDFDesk.exe`**.
-            - **macOS (Apple Silicon):** Download `PDFDesk-${{ github.ref_name }}-osx-arm64.tar.gz`, extract it, and run `./PDFDesk`.
-            - **Linux (x64):** Download `PDFDesk-${{ github.ref_name }}-linux-x64.tar.gz`, extract it, and run `./PDFDesk`.
+            ## 📥 Download PDFDesk ${{ github.ref_name }}
 
-            ### Highlights
-            - 100% local, privacy-first, watermark-free PDF viewing & editing (bundled native PDFium engine)
-            - Acrobat-style Studio UI with **Light & Dark Mode**, Invert Page Colors, multi-tab workspace, and middle-mouse auto-scroll
-            - **Rich-Text In-Place PDF Editing:** Bold, Italic, Underline, Color, Left/Center/Right/Justify alignment, and full Undo/Redo
-            - **Combine PDFs** drag-and-drop studio, **Organize Pages** (rotate, reorder, insert, delete, extract, export PNG/JPG)
-            - **Annotations & E-Signatures:** text-hugging highlights, pen & eraser, sticky notes, text boxes, stamps, drawn/typed/uploaded signatures
-            - **Acrobat-Style Print Dialog** with live preview & direct 300-DPI native Windows printing
-            - **Privacy & Pro Tools:** True Redaction, Metadata Scrubber, Optimizer, plus optional Tesseract OCR & `qpdf` AES-256 encryption
+            **Zero runtime installation required** — every archive is self-contained with .NET 9 and native PDFium bundled.
+
+            | Platform | Archive | Quick Start |
+            | :--- | :--- | :--- |
+            | **Windows (x64)** | `PDFDesk-${{ github.ref_name }}-win-x64.zip` | Unzip and double-click **`PDFDesk.exe`** |
+            | **macOS (Apple Silicon)** | `PDFDesk-${{ github.ref_name }}-osx-arm64.tar.gz` | Extract and run `./PDFDesk` |
+            | **Linux (x64)** | `PDFDesk-${{ github.ref_name }}-linux-x64.tar.gz` | Extract and run `./PDFDesk` |
+
+            ---
+
+            ### ✨ What's Inside
+            - **100% Local, Private & Watermark-Free:** Zero cloud uploads, zero accounts, zero paywalls.
+            - **Acrobat-Style Studio UI:** Light & Dark Mode, Invert Page Colors, multi-tab workspace, Menu dropdown, and smooth middle-mouse auto-scroll.
+            - **In-Place Rich-Text PDF Editor:** Native single-layout editor with per-word **Bold / Italic / Underline / Color**, **Left / Center / Right / Justify**, smart paragraph detection, and full **Undo / Redo**.
+            - **Combine & Organize Pages:** Drag-and-drop Combine Files studio, page rotation, reordering, blank page insertion, extraction, and PNG/JPG export.
+            - **Annotations, Forms & E-Signatures:** Text-hugging highlights, pen & eraser, sticky notes, text boxes, stamps, AcroForms, and 3-mode E-Signatures.
+            - **Acrobat-Style Print Dialog:** Live preview, printer selector, copies, grayscale, page ranges, scaling, and direct 300-DPI native Windows printing.
+            - **Privacy & Pro Tools:** True Redaction, Metadata Scrubber, Optimizer, plus optional Tesseract OCR & `qpdf` AES-256 encryption.
+
+            > 🔐 Verify download integrity using the attached **`SHA256SUMS.txt`**.
           files: downloaded-assets/*
