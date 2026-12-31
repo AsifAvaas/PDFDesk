@@ -39,6 +39,8 @@ packages/
 project.lock.json
 project.fragment.lock.json
 artifacts/
+dist/
+publish/
 
 # OS files
 .DS_Store

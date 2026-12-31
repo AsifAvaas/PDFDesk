@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:PDFDesk.Desktop.Controls"
         x:Class="PDFDesk.Desktop.Views.SignatureModalWindow"
+        Icon="avares://PDFDesk/Assets/PDFDesk.ico"
         Title="Create or Select E-Signature"
         Width="560"
         Height="500"

@@ -3,6 +3,7 @@
         xmlns:vm="using:PDFDesk.Desktop.ViewModels"
         xmlns:svc="using:PDFDesk.Desktop.Services"
         x:Class="PDFDesk.Desktop.Views.CombineFilesWindow"
+        Icon="avares://PDFDesk/Assets/PDFDesk.ico"
         x:DataType="vm:CombineFilesViewModel"
         Title="Combine files — PDFDesk"
         Width="1120"

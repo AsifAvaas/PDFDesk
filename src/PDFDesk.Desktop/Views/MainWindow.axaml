@@ -6,6 +6,7 @@
         xmlns:controls="using:PDFDesk.Desktop.Controls"
         x:Class="PDFDesk.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
+        Icon="avares://PDFDesk/Assets/PDFDesk.ico"
         Title="{Binding WindowTitle}"
         Width="1380"
         Height="860"
@@ -256,7 +257,7 @@
                     Command="{Binding ToggleInvertPageColorsCommand}"
                     ToolTip.Tip="Invert page colors for dark reading">
               <Path Data="M12,3 A9,9 0 1,0 12,21 A9,9 0 1,0 12,3 Z M12,3 V21"
-                    Stroke="{Binding InvertPageColors, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                    Stroke="{DynamicResource StudioTextPrimary}"
                     StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
             </Button>
             <Button Classes="iconBtn"
@@ -265,7 +266,7 @@
                     Command="{Binding ToggleThemeCommand}"
                     ToolTip.Tip="Toggle Dark / Light UI theme">
               <Path Data="M21,12.8 A9,9 0 1,1 11.2,3 A7,7 0 0,0 21,12.8 Z"
-                    Stroke="{Binding IsDarkTheme, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                    Stroke="{DynamicResource StudioTextPrimary}"
                     StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
             </Button>
           </StackPanel>
@@ -866,16 +867,16 @@
         <!-- Top Rail Icons: Comments, Outline, Thumbnails, Inspector -->
         <StackPanel Grid.Row="0" Spacing="8" HorizontalAlignment="Center">
           <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Comments" ToolTip.Tip="Comments &amp; Annotations">
-            <Path Data="M4,4 H20 V16 H8 L4,20 Z" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+            <Path Data="M4,4 H20 V16 H8 L4,20 Z" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Outline" ToolTip.Tip="Bookmarks / Outline">
-            <Path Data="M6,3 H18 V21 L12,16 L6,21 Z" Stroke="#374151" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+            <Path Data="M6,3 H18 V21 L12,16 L6,21 Z" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Thumbnails" ToolTip.Tip="Page Thumbnails (Drag to Reorder)">
-            <Path Data="M4,4 H14 V16 H4 Z M8,8 H20 V20 H8 Z" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+            <Path Data="M4,4 H14 V16 H4 Z M8,8 H20 V20 H8 Z" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Inspector" ToolTip.Tip="Inspector &amp; Tool Properties">
-            <Path Data="M4,6 H20 M4,12 H20 M4,18 H20 M9,4 V8 M15,10 V14 M10,16 V20" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+            <Path Data="M4,6 H20 M4,12 H20 M4,18 H20 M9,4 V8 M15,10 V14 M10,16 V20" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
           </Button>
         </StackPanel>
 
@@ -885,43 +886,44 @@
                     HorizontalAlignment="Center"
                     IsVisible="{Binding HasActiveDocument}">
           <!-- Current page badge -->
-          <Border BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="4" Width="30" Height="26" HorizontalAlignment="Center">
+          <Border BorderBrush="{DynamicResource StudioBorderMedium}" Background="{DynamicResource StudioSubBarBg}" BorderThickness="1" CornerRadius="4" Width="30" Height="26" HorizontalAlignment="Center">
             <TextBlock Text="{Binding ActiveDocument.CurrentPage}"
                        FontSize="12"
-                       Foreground="#1F2937"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource StudioTextPrimary}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center" />
           </Border>
           <TextBlock Text="{Binding ActiveDocument.PageCount}"
                      FontSize="11"
-                     Foreground="#6B7280"
+                     Foreground="{DynamicResource StudioTextSecondary}"
                      HorizontalAlignment="Center"
                      Margin="0,-2,0,2" />
 
           <Button Classes="iconBtn" Height="26" Command="{Binding ActiveDocument.PreviousPageCommand}" ToolTip.Tip="Previous Page">
-            <Path Data="M6,15 L12,9 L18,15" Stroke="#374151" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
+            <Path Data="M6,15 L12,9 L18,15" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Height="26" Command="{Binding ActiveDocument.NextPageCommand}" ToolTip.Tip="Next Page">
-            <Path Data="M6,9 L12,15 L18,9" Stroke="#374151" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
+            <Path Data="M6,9 L12,15 L18,9" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
           </Button>
 
-          <Border Height="1" Width="26" Background="#E5E5E5" Margin="0,2" />
+          <Border Height="1" Width="26" Background="{DynamicResource StudioBorderSubtle}" Margin="0,2" />
 
           <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.RotateCurrentPageCwCommand}" ToolTip.Tip="Rotate 90° CW">
-            <Path Data="M20,11 A8,8 0 1,1 17.5,5.3 M20,4 V11 H13" Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+            <Path Data="M20,11 A8,8 0 1,1 17.5,5.3 M20,4 V11 H13" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.FitToWidthCommand}" ToolTip.Tip="Fit to Width">
-            <Path Data="M4,6 V18 M20,6 V18 M7,12 H17 M10,9 L7,12 L10,15 M14,9 L17,12 L14,15" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+            <Path Data="M4,6 V18 M20,6 V18 M7,12 H17 M10,9 L7,12 L10,15 M14,9 L17,12 L14,15" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.ZoomInCommand}" ToolTip.Tip="Zoom In (Ctrl++)">
-            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M11,8 V14 M8,11 H14" Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M11,8 V14 M8,11 H14" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
           </Button>
           <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.ZoomOutCommand}" ToolTip.Tip="Zoom Out (Ctrl+-)">
-            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M8,11 H14" Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M8,11 H14" Stroke="{DynamicResource StudioTextSecondary}" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
           </Button>
           <TextBlock Text="{Binding ActiveDocument.ZoomPercentageText}"
                      FontSize="10"
-                     Foreground="#6B7280"
+                     Foreground="{DynamicResource StudioTextSecondary}"
                      HorizontalAlignment="Center" />
         </StackPanel>
       </Grid>
@@ -1128,6 +1130,9 @@
                   Spacing="12"
                   MaxWidth="440"
                   IsVisible="{Binding !HasActiveDocument}">
+        <Image Source="avares://PDFDesk/Assets/PDFDesk.png"
+               Width="76" Height="76"
+               HorizontalAlignment="Center" />
         <TextBlock Text="PDFDesk" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource StudioTextPrimary}" HorizontalAlignment="Center" />
         <TextBlock Text="100% local, privacy-first, watermark-free desktop PDF editor."
                    FontSize="14" Foreground="{DynamicResource StudioTextMuted}" HorizontalAlignment="Center" TextAlignment="Center" />
