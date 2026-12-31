@@ -28,6 +28,12 @@ public partial class MainWindow : Window
     private int? _thumbnailDragSourceIndex;
     private bool _thumbnailDragStarted;
 
+    // Acrobat-style Edit PDF object drag-to-reposition & corner resize state
+    private EditableObjectViewModel? _draggingEditableObj;
+    private EditableObjectSnapshot? _draggingEditableBefore;
+    private bool _isResizingEditableObj;
+    private Point _editableDragLastPoint;
+
     // Middle-mouse hold-and-drag auto-scroll state
     private readonly DispatcherTimer _autoScrollTimer;
     private bool _isAutoScrolling;
@@ -281,10 +287,35 @@ public partial class MainWindow : Window
         }
     }
 
+    private Point? _pendingRichEditorClickPoint;
+
     private void OnInlineEditorFocusRequested()
     {
+        var clickPoint = _pendingRichEditorClickPoint;
+        _pendingRichEditorClickPoint = null;
+
         Dispatcher.UIThread.Post(() =>
         {
+            var richEditor = this.GetVisualDescendants()
+                .OfType<PDFDesk.Desktop.Controls.RichTextEditor>()
+                .FirstOrDefault(ed => ed.Tag as string == "InlineEditor" && ed.IsEffectivelyVisible);
+
+            if (richEditor is not null)
+            {
+                richEditor.Focus();
+                if (clickPoint is { } pt)
+                {
+                    richEditor.PlaceCaretAtPoint(pt);
+                }
+                else
+                {
+                    var end = richEditor.Text?.Length ?? 0;
+                    richEditor.SelectionStart = end;
+                    richEditor.SelectionEnd = end;
+                }
+                return;
+            }
+
             var editor = this.GetVisualDescendants()
                 .OfType<TextBox>()
                 .FirstOrDefault(tb => tb.Tag as string == "InlineEditor" && tb.IsEffectivelyVisible);
@@ -328,13 +359,15 @@ public partial class MainWindow : Window
 
     private async void OnAllToolsEditPdfClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel?.ActiveDocument is { } doc)
+        if (ViewModel is null)
         {
-            ViewModel.SelectRibbonTabCommand.Execute("Edit");
-            if (!doc.IsEditContentMode)
-            {
-                await doc.ToggleEditContentModeCommand.ExecuteAsync(null);
-            }
+            return;
+        }
+
+        ViewModel.SelectRibbonTabCommand.Execute("Edit");
+        if (ViewModel.ActiveDocument is { } doc && !doc.IsEditContentMode)
+        {
+            await doc.ToggleEditContentModeCommand.ExecuteAsync(null);
         }
     }
 
@@ -347,46 +380,89 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnSaveClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(ViewModel.ActiveDocument.FilePath))
+        {
+            await SaveAsPickerAsync();
+            return;
+        }
+
+        await ViewModel.SaveActiveDocumentAsync();
+        Title = ViewModel.WindowTitle;
+    }
+
+    private async void OnPrintClick(object? sender, RoutedEventArgs e)
+    {
+        await ShowPrintDialogAndPrintAsync();
+    }
+
+    private async Task ShowPrintDialogAndPrintAsync()
+    {
+        if (ViewModel?.ActiveDocument is not { } doc)
+        {
+            return;
+        }
+
+        var dlg = new PrintDialogWindow(
+            doc.FileName,
+            doc.PageCount,
+            Math.Max(0, doc.CurrentPage - 1),
+            (pageIdx, grayscale) => doc.RenderPageForPrintPreviewAsync(pageIdx, grayscale));
+
+        await dlg.ShowDialog(this);
+
+        if (dlg.ResultOptions is { } options)
+        {
+            await doc.PrintWithOptionsAsync(options);
+            ViewModel.StatusMessage = doc.StatusMessage;
+            if (!string.IsNullOrWhiteSpace(doc.ErrorMessage))
+            {
+                ViewModel.ErrorMessage = doc.ErrorMessage;
+            }
+        }
+    }
+
+    private void OnDocumentPropertiesClick(object? sender, RoutedEventArgs e)
+    {
+        ViewModel?.OpenInspectorPanel();
+    }
+
+    private async void OnMenuCloseCurrentTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is { } doc)
+        {
+            await RequestCloseDocumentAsync(doc);
+        }
+    }
+
+    private void OnExitApplicationClick(object? sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
     private async void OnSaveAsClick(object? sender, RoutedEventArgs e) => await SaveAsPickerAsync();
 
     private async void OnMergePdfsClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel is null || StorageProvider is null)
+        if (ViewModel is null)
         {
             return;
         }
 
-        var inputFiles = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Select 2 or More PDFs to Merge",
-            AllowMultiple = true,
-            FileTypeFilter = [PdfFileType()]
-        });
+        var combineVm = ViewModel.CreateCombineFilesViewModel();
+        var combineWindow = new CombineFilesWindow(combineVm);
+        var outputPath = await combineWindow.ShowDialog<string?>(this);
 
-        var paths = inputFiles
-            .Select(f => f.TryGetLocalPath())
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Cast<string>()
-            .ToList();
-
-        if (paths.Count < 2)
+        if (!string.IsNullOrWhiteSpace(outputPath) && File.Exists(outputPath))
         {
-            ViewModel.StatusMessage = "Select at least 2 PDF files to merge.";
-            return;
-        }
-
-        var dest = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Save Merged PDF",
-            SuggestedFileName = "Merged.pdf",
-            DefaultExtension = "pdf",
-            FileTypeChoices = [PdfFileType()]
-        });
-
-        var destPath = dest?.TryGetLocalPath();
-        if (!string.IsNullOrWhiteSpace(destPath))
-        {
-            await ViewModel.MergePdfsAsync(paths, destPath);
+            await ViewModel.OpenDocumentFromPathAsync(outputPath);
+            ViewModel.StatusMessage = $"Combined PDF saved and opened: {Path.GetFileName(outputPath)}";
         }
     }
 
@@ -553,12 +629,155 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnEditableObjectClick(object? sender, RoutedEventArgs e)
+    private void OnEditableBoxPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border { Tag: EditableObjectViewModel obj } border ||
+            ViewModel?.ActiveDocument is not { } doc ||
+            !e.GetCurrentPoint(border).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (obj.IsTextObject)
+        {
+            // Click directly inside an existing PDF text box -> open inline editing immediately at clicked letter!
+            _pendingRichEditorClickPoint = e.GetPosition(border);
+            doc.SelectEditableObject(obj, startInlineTextEdit: true);
+        }
+        else
+        {
+            // Images & vectors: select and start smooth drag-to-reposition immediately!
+            doc.SelectEditableObject(obj, startInlineTextEdit: false);
+            _draggingEditableObj = obj;
+            _draggingEditableBefore = obj.CaptureSnapshot();
+            _isResizingEditableObj = false;
+            _editableDragLastPoint = e.GetPosition(this);
+            e.Pointer.Capture(border);
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnEditableMoveHandlePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border { Tag: EditableObjectViewModel obj } handle ||
+            ViewModel?.ActiveDocument is not { } doc ||
+            !e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        doc.SelectEditableObject(obj, startInlineTextEdit: false);
+        _draggingEditableObj = obj;
+        _draggingEditableBefore = obj.CaptureSnapshot();
+        _isResizingEditableObj = false;
+        _editableDragLastPoint = e.GetPosition(this);
+        e.Pointer.Capture(handle);
+        e.Handled = true;
+    }
+
+    private void OnEditableResizeHandlePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border { Tag: EditableObjectViewModel obj } grip ||
+            ViewModel?.ActiveDocument is not { } doc ||
+            !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        doc.SelectEditableObject(obj, startInlineTextEdit: false);
+        _draggingEditableObj = obj;
+        _draggingEditableBefore = obj.CaptureSnapshot();
+        _isResizingEditableObj = true;
+        _editableDragLastPoint = e.GetPosition(this);
+        e.Pointer.Capture(grip);
+        e.Handled = true;
+    }
+
+    private void OnEditableBoxPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_draggingEditableObj is null || ViewModel?.ActiveDocument is not { } doc)
+        {
+            return;
+        }
+
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            _draggingEditableObj = null;
+            return;
+        }
+
+        var current = e.GetPosition(this);
+        var dx = current.X - _editableDragLastPoint.X;
+        var dy = current.Y - _editableDragLastPoint.Y;
+        _editableDragLastPoint = current;
+
+        if (_isResizingEditableObj)
+        {
+            _draggingEditableObj.ApplyCanvasResizeDelta(dx, dy, doc.ZoomLevel);
+        }
+        else
+        {
+            _draggingEditableObj.ApplyCanvasDragDelta(dx, dy, doc.ZoomLevel);
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnEditableBoxPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_draggingEditableObj is not null)
+        {
+            var movedObj = _draggingEditableObj;
+            var before = _draggingEditableBefore;
+            var wasResize = _isResizingEditableObj;
+
+            _draggingEditableObj = null;
+            _draggingEditableBefore = null;
+            _isResizingEditableObj = false;
+            e.Pointer.Capture(null);
+
+            if (before is not null && ViewModel?.ActiveDocument is { } doc)
+            {
+                var after = movedObj.CaptureSnapshot();
+                var label = wasResize ? $"Resize {movedObj.TypeLabel}" : $"Move {movedObj.TypeLabel}";
+                doc.RecordEditableObjectChangeWithUndo(movedObj, label, before, after);
+            }
+
+            e.Handled = true;
+        }
+    }
+
+    private void OnEditableQuickDeleteClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: EditableObjectViewModel obj } && ViewModel?.ActiveDocument is { } doc)
         {
-            doc.SelectEditableObject(obj);
-            ViewModel.OpenInspectorPanel();
+            doc.SelectEditableObject(obj, startInlineTextEdit: false);
+            doc.DeleteSelectedEditableObjectCommand.Execute(null);
+        }
+    }
+
+    private void OnEditableInlineTextBoxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is not { } doc || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.B:
+                e.Handled = true;
+                doc.ToggleSelectedObjectBoldCommand.Execute(null);
+                break;
+            case Key.I:
+                e.Handled = true;
+                doc.ToggleSelectedObjectItalicCommand.Execute(null);
+                break;
+            case Key.U:
+                e.Handled = true;
+                doc.ToggleSelectedObjectUnderlineCommand.Execute(null);
+                break;
         }
     }
 
@@ -731,9 +950,20 @@ public partial class MainWindow : Window
 
     private async void OnCloseDocumentTabClick(object? sender, RoutedEventArgs e)
     {
+        e.Handled = true;
         if (sender is Button { Tag: DocumentViewModel doc })
         {
-            await RequestCloseDocumentAsync(doc);
+            try
+            {
+                await RequestCloseDocumentAsync(doc);
+            }
+            catch (Exception ex)
+            {
+                if (ViewModel is not null)
+                {
+                    ViewModel.ErrorMessage = $"Could not close tab cleanly: {ex.Message}";
+                }
+            }
         }
     }
 
@@ -892,22 +1122,26 @@ public partial class MainWindow : Window
                     return;
                 case Key.P when doc is not null:
                     e.Handled = true;
-                    await ViewModel.PrintActiveDocumentAsync();
+                    await ShowPrintDialogAndPrintAsync();
                     return;
                 case Key.W when doc is not null:
                     e.Handled = true;
                     await RequestCloseDocumentAsync(doc);
                     return;
+                case Key.Q:
+                    e.Handled = true;
+                    Close();
+                    return;
                 case Key.F when doc is not null:
                     e.Handled = true;
                     OpenAndFocusSearch();
                     return;
-                case Key.A when doc is not null && e.Source is not TextBox:
+                case Key.A when doc is not null && e.Source is not (TextBox or PDFDesk.Desktop.Controls.RichTextEditor):
                     e.Handled = true;
                     await doc.SelectAllTextOnCurrentPageAsync();
                     ViewModel.StatusMessage = doc.StatusMessage;
                     return;
-                case Key.C when doc is not null && e.Source is not TextBox && !string.IsNullOrEmpty(doc.SelectedPdfText):
+                case Key.C when doc is not null && e.Source is not (TextBox or PDFDesk.Desktop.Controls.RichTextEditor) && !string.IsNullOrEmpty(doc.SelectedPdfText):
                     e.Handled = true;
                     if (Clipboard is not null)
                     {
@@ -952,7 +1186,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 doc.CloseSearchCommand.Execute(null);
                 break;
-            case Key.Delete when doc.HasSelectedAnnotation && e.Source is not TextBox:
+            case Key.Delete when doc.HasSelectedAnnotation && e.Source is not (TextBox or PDFDesk.Desktop.Controls.RichTextEditor):
                 e.Handled = true;
                 doc.DeleteSelectedAnnotationCommand.Execute(null);
                 break;

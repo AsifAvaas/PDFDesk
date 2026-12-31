@@ -397,8 +397,15 @@ public sealed class PdfStructuralEditor : IPdfEditor
         }
         else
         {
-            // Rebuild cleanly via PDFium, stripping unused/dead incremental-save objects
+            // Rebuild cleanly via PDFium, stripping unused/dead incremental-save objects & metadata
             await ScrubMetadataAsync(fullInput, fullOutput, password, cancellationToken);
+
+            // Never bloat an already maximally compressed PDF when qpdf is unavailable
+            if (new FileInfo(fullOutput).Length > originalBytes &&
+                !string.Equals(fullInput, fullOutput, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(fullInput, fullOutput, overwrite: true);
+            }
         }
 
         var optimizedBytes = new FileInfo(fullOutput).Length;

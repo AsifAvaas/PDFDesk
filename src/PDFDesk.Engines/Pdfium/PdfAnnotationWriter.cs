@@ -133,8 +133,17 @@ internal static class PdfAnnotationWriter
         FpdfPageT page,
         IReadOnlyList<PageObjectEdit> edits)
     {
-        var objectsToRemove = new List<FpdfPageobjectT>();
+        var objectsToRemove = new HashSet<IntPtr>();
+        var removeList = new List<FpdfPageobjectT>();
         var totalObjects = fpdf_edit.FPDFPageCountObjects(page);
+
+        void MarkForRemoval(FpdfPageobjectT obj)
+        {
+            if (obj is not null && obj.__Instance != IntPtr.Zero && objectsToRemove.Add(obj.__Instance))
+            {
+                removeList.Add(obj);
+            }
+        }
 
         foreach (var edit in edits)
         {
@@ -142,21 +151,56 @@ internal static class PdfAnnotationWriter
 
             if (edit.IsDeleted || isTextReplacement)
             {
+                // 1. Remove by recorded object indices
                 foreach (var idx in edit.ObjectIndices)
                 {
                     if (idx >= 0 && idx < totalObjects)
                     {
                         var obj = fpdf_edit.FPDFPageGetObject(page, idx);
-                        if (obj is not null && obj.__Instance != IntPtr.Zero)
+                        if (obj is not null)
                         {
-                            objectsToRemove.Add(obj);
+                            MarkForRemoval(obj);
+                        }
+                    }
+                }
+
+                // 2. Also remove any native text object whose center lies inside OriginalPdfBounds
+                // (protects against index shifts after FPDF_ImportPages so original text never ghosts underneath!)
+                if (edit.ObjectType == PdfPageObjectType.Text)
+                {
+                    var orig = edit.OriginalPdfBounds;
+                    for (var i = 0; i < totalObjects; i++)
+                    {
+                        var obj = fpdf_edit.FPDFPageGetObject(page, i);
+                        if (obj is null || obj.__Instance == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        if (fpdf_edit.FPDFPageObjGetType(obj) != (int)PdfPageObjectType.Text)
+                        {
+                            continue;
+                        }
+
+                        float l = 0, b = 0, r = 0, t = 0;
+                        if (fpdf_edit.FPDFPageObjGetBounds(obj, ref l, ref b, ref r, ref t) == 0)
+                        {
+                            continue;
+                        }
+
+                        var cx = (l + r) * 0.5;
+                        var cy = (b + t) * 0.5;
+                        if (cx >= orig.Left - 2 && cx <= orig.Right + 2 &&
+                            cy >= orig.Top - 2 && cy <= orig.Bottom + 2)
+                        {
+                            MarkForRemoval(obj);
                         }
                     }
                 }
             }
             else
             {
-                // Direct move / scale / rotate on existing PDF objects
+                // Direct move / scale / rotate on existing non-text PDF objects (images, vectors)
                 var cx = edit.OriginalPdfBounds.X + edit.OriginalPdfBounds.Width * 0.5;
                 var cy = edit.OriginalPdfBounds.Y + edit.OriginalPdfBounds.Height * 0.5;
                 var rad = -edit.RotationDegrees * Math.PI / 180.0;
@@ -165,7 +209,6 @@ internal static class PdfAnnotationWriter
                 var sx = Math.Clamp(edit.ScaleX, 0.1, 10.0);
                 var sy = Math.Clamp(edit.ScaleY, 0.1, 10.0);
 
-                // Affine transform: translate(-cx, -cy) -> scale -> rotate -> translate(cx + dx, cy + dy)
                 var a = sx * cos;
                 var b = sx * sin;
                 var c = -sy * sin;
@@ -188,18 +231,19 @@ internal static class PdfAnnotationWriter
         }
 
         // Remove deleted or replaced native objects cleanly
-        foreach (var obj in objectsToRemove)
+        foreach (var obj in removeList)
         {
             fpdf_edit.FPDFPageRemoveObject(page, obj);
         }
 
-        // Insert replacement text blocks using metric-compatible standard Helvetica font fallback
+        // Insert replacement text blocks using metric-compatible standard font fallback
         foreach (var edit in edits.Where(e => !e.IsDeleted && e.ReplacementText is not null))
         {
             var bounds = edit.OriginalPdfBounds;
             var targetX = bounds.X + edit.DeltaX;
             var targetY = bounds.Y + edit.DeltaY;
 
+            // Always mask original background if requested (e.g., scanned pages or Form XObject fallback)
             if (edit.MaskOriginalBackground)
             {
                 var mask = fpdf_edit.FPDFPageObjCreateNewRect(
@@ -216,26 +260,475 @@ internal static class PdfAnnotationWriter
             }
 
             var fontSize = (float)Math.Clamp(edit.FontSize, 6, 96);
-            var wrappedLines = TextBlockClusterer.WrapText(edit.ReplacementText!, bounds.Width, fontSize);
-            var topY = targetY + Math.Max(fontSize, bounds.Height) - fontSize;
+            var lineHeight = edit.LineHeight > fontSize * 0.6 ? edit.LineHeight : fontSize * 1.25;
+            var targetWidth = Math.Max(40, bounds.Width * Math.Clamp(edit.ScaleX, 0.25, 6.0));
+            // Compute exact first-line baseline from the box's ascender top (targetY + bounds.Height - 0.78 * fontSize).
+            // Never clamp upward to +0.85 * fontSize, which shifted single-line text fields noticeably higher!
+            var topY = targetY + Math.Max(0.0, bounds.Height - fontSize * 0.78);
 
-            for (var i = 0; i < wrappedLines.Count; i++)
+            var spansToWrite = edit.RichSpans is { Count: > 0 }
+                ? edit.RichSpans
+                : [new TextRunSpan(edit.ReplacementText!, edit.IsBold, edit.IsItalic, edit.IsUnderline, edit.TextColor)];
+
+            WriteRichSpansWrappedUnsafe(
+                doc, page, spansToWrite, edit.FontFamily, fontSize, lineHeight,
+                targetX, topY, targetWidth, edit.TextColor, edit.Alignment);
+        }
+    }
+
+    private readonly record struct StyledWord(
+        string Text,
+        bool IsBold,
+        bool IsItalic,
+        bool IsUnderline,
+        PdfColor Color,
+        double MeasuredWidth,
+        bool GluedToPrevious);
+
+    private static void WriteRichSpansWrappedUnsafe(
+        FpdfDocumentT doc,
+        FpdfPageT page,
+        IReadOnlyList<TextRunSpan> spans,
+        string fontFamily,
+        float fontSize,
+        double lineHeight,
+        double startX,
+        double topY,
+        double maxWidthPoints,
+        PdfColor defaultColor,
+        PdfTextAlignment alignment)
+    {
+        var fontCache = new Dictionary<(bool Bold, bool Italic), FpdfFontT?>();
+        var widthCache = new Dictionary<(string Text, bool Bold, bool Italic), double>();
+
+        FpdfFontT? GetOrLoadFont(bool bold, bool italic)
+        {
+            var key = (bold, italic);
+            if (!fontCache.TryGetValue(key, out var loaded))
             {
-                if (string.IsNullOrEmpty(wrappedLines[i]))
+                loaded = TryLoadSystemTrueTypeFontUnsafe(doc, fontFamily, bold, italic);
+                fontCache[key] = loaded;
+            }
+            return loaded;
+        }
+
+        double MeasureExactWordWidth(string text, bool bold, bool italic)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return 0.0;
+            }
+
+            var key = (text, bold, italic);
+            if (widthCache.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            var measured = text.Length * fontSize * (bold ? 0.47 : 0.43);
+            var loadedTtf = GetOrLoadFont(bold, italic);
+            var tempObj = loadedTtf is not null && loadedTtf.__Instance != IntPtr.Zero
+                ? fpdf_edit.FPDFPageObjCreateTextObj(doc, loadedTtf, fontSize)
+                : fpdf_edit.FPDFPageObjNewTextObj(doc, ResolveStandardPdfFont(fontFamily, bold, italic), fontSize);
+
+            if (tempObj is not null && tempObj.__Instance != IntPtr.Zero)
+            {
+                var utf16 = ToNullTerminatedUtf16(text);
+                fpdf_edit.FPDFTextSetText(tempObj, ref utf16[0]);
+                float l = 0, bt = 0, rt = 0, tp = 0;
+                if (fpdf_edit.FPDFPageObjGetBounds(tempObj, ref l, ref bt, ref rt, ref tp) != 0 && rt > l)
+                {
+                    measured = rt - l;
+                }
+                fpdf_edit.FPDFPageObjDestroy(tempObj);
+            }
+
+            widthCache[key] = measured;
+            return measured;
+        }
+
+        try
+        {
+            var baseSpaceWidth = fontSize * 0.27;
+            var wrappedLines = WrapRichSpansExact(spans, maxWidthPoints, baseSpaceWidth, defaultColor, MeasureExactWordWidth);
+
+            for (var lineIdx = 0; lineIdx < wrappedLines.Count; lineIdx++)
+            {
+                var (words, endsParagraph) = wrappedLines[lineIdx];
+                if (words.Count == 0)
                 {
                     continue;
                 }
 
-                InsertTextObjectUnsafe(
-                    doc,
-                    page,
-                    wrappedLines[i],
-                    fontSize,
-                    targetX,
-                    topY - i * (fontSize * 1.25),
-                    20, 20, 20, 255);
+                var lineY = topY - lineIdx * lineHeight;
+
+                // Count actual inter-word space gaps (non-glued word transitions) and exact total word widths
+                var wordGapCount = 0;
+                var totalWordsWidth = 0.0;
+                for (var w = 0; w < words.Count; w++)
+                {
+                    totalWordsWidth += words[w].MeasuredWidth;
+                    if (w > 0 && !words[w].GluedToPrevious)
+                    {
+                        wordGapCount++;
+                    }
+                }
+
+                var naturalLineWidth = totalWordsWidth + wordGapCount * baseSpaceWidth;
+                var effectiveSpaceWidth = baseSpaceWidth;
+                var cursorX = startX;
+
+                switch (alignment)
+                {
+                    case PdfTextAlignment.Center:
+                        cursorX = startX + Math.Max(0.0, (maxWidthPoints - naturalLineWidth) * 0.5);
+                        break;
+
+                    case PdfTextAlignment.Right:
+                        cursorX = startX + Math.Max(0.0, maxWidthPoints - naturalLineWidth);
+                        break;
+
+                    case PdfTextAlignment.Justify when !endsParagraph && lineIdx < wrappedLines.Count - 1 && wordGapCount > 0:
+                        if (maxWidthPoints > totalWordsWidth)
+                        {
+                            var exactGap = (maxWidthPoints - totalWordsWidth) / wordGapCount;
+                            effectiveSpaceWidth = Math.Clamp(exactGap, baseSpaceWidth * 0.55, fontSize * 2.5);
+                        }
+                        break;
+                }
+
+                double? activeUnderlineStart = null;
+                PdfColor activeUnderlineColor = defaultColor;
+                var prevRightX = cursorX;
+
+                for (var w = 0; w < words.Count; w++)
+                {
+                    var word = words[w];
+                    if (w > 0 && !word.GluedToPrevious)
+                    {
+                        cursorX += effectiveSpaceWidth;
+                    }
+
+                    // Close previous underline run if this word is not underlined
+                    if (!word.IsUnderline && activeUnderlineStart is { } ulStart)
+                    {
+                        InsertLinePathUnsafe(
+                            page,
+                            (float)ulStart,
+                            (float)(lineY - Math.Max(1.5, fontSize * 0.14)),
+                            (float)prevRightX,
+                            (float)(lineY - Math.Max(1.5, fontSize * 0.14)),
+                            activeUnderlineColor.R, activeUnderlineColor.G, activeUnderlineColor.B, activeUnderlineColor.A,
+                            Math.Max(0.75f, fontSize * 0.065f));
+                        activeUnderlineStart = null;
+                    }
+
+                    if (word.IsUnderline && activeUnderlineStart is null)
+                    {
+                        activeUnderlineStart = cursorX;
+                        activeUnderlineColor = word.Color;
+                    }
+
+                    var loadedTtf = GetOrLoadFont(word.IsBold, word.IsItalic);
+                    var textObj = loadedTtf is not null && loadedTtf.__Instance != IntPtr.Zero
+                        ? fpdf_edit.FPDFPageObjCreateTextObj(doc, loadedTtf, fontSize)
+                        : fpdf_edit.FPDFPageObjNewTextObj(doc, ResolveStandardPdfFont(fontFamily, word.IsBold, word.IsItalic), fontSize);
+
+                    if (textObj is not null && textObj.__Instance != IntPtr.Zero)
+                    {
+                        var utf16 = ToNullTerminatedUtf16(word.Text);
+                        fpdf_edit.FPDFTextSetText(textObj, ref utf16[0]);
+                        fpdf_edit.FPDFPageObjSetFillColor(textObj, word.Color.R, word.Color.G, word.Color.B, word.Color.A);
+                        fpdf_edit.FPDFPageObjTransform(textObj, 1, 0, 0, 1, cursorX, lineY);
+                        fpdf_edit.FPDFPageInsertObject(page, textObj);
+
+                        float l = 0, bt = 0, rt = 0, tp = 0;
+                        if (fpdf_edit.FPDFPageObjGetBounds(textObj, ref l, ref bt, ref rt, ref tp) != 0 && rt > l)
+                        {
+                            cursorX = rt;
+                        }
+                        else
+                        {
+                            cursorX += word.MeasuredWidth;
+                        }
+                    }
+
+                    prevRightX = cursorX;
+                }
+
+                if (activeUnderlineStart is { } finalUlStart && prevRightX > finalUlStart + 1)
+                {
+                    InsertLinePathUnsafe(
+                        page,
+                        (float)finalUlStart,
+                        (float)(lineY - Math.Max(1.5, fontSize * 0.14)),
+                        (float)prevRightX,
+                        (float)(lineY - Math.Max(1.5, fontSize * 0.14)),
+                        activeUnderlineColor.R, activeUnderlineColor.G, activeUnderlineColor.B, activeUnderlineColor.A,
+                        Math.Max(0.75f, fontSize * 0.065f));
+                }
             }
         }
+        finally
+        {
+            foreach (var font in fontCache.Values)
+            {
+                if (font is not null && font.__Instance != IntPtr.Zero)
+                {
+                    fpdf_edit.FPDFFontClose(font);
+                }
+            }
+        }
+    }
+
+    private static List<(List<StyledWord> Words, bool EndsParagraph)> WrapRichSpansExact(
+        IReadOnlyList<TextRunSpan> spans,
+        double maxWidthPoints,
+        double baseSpaceWidth,
+        PdfColor defaultColor,
+        Func<string, bool, bool, double> measureWordWidth)
+    {
+        var lines = new List<(List<StyledWord> Words, bool EndsParagraph)>();
+        var currentLine = new List<StyledWord>();
+        var currentWidth = 0.0;
+        var limit = Math.Max(40.0, maxWidthPoints);
+        var pendingSpace = false;
+
+        foreach (var span in spans)
+        {
+            var color = span.Color ?? defaultColor;
+            var normalized = span.Text.Replace("\r\n", "\n");
+            var hardParts = normalized.Split('\n');
+
+            for (var p = 0; p < hardParts.Length; p++)
+            {
+                if (p > 0)
+                {
+                    lines.Add((currentLine, EndsParagraph: true));
+                    currentLine = [];
+                    currentWidth = 0.0;
+                    pendingSpace = false;
+                }
+
+                var part = hardParts[p];
+                if (string.IsNullOrEmpty(part))
+                {
+                    continue;
+                }
+
+                var tokens = SplitKeepingSpaces(part);
+                foreach (var token in tokens)
+                {
+                    if (token == " ")
+                    {
+                        if (currentLine.Count > 0)
+                        {
+                            pendingSpace = true;
+                        }
+                        continue;
+                    }
+
+                    var wordW = measureWordWidth(token, span.IsBold, span.IsItalic);
+                    var glued = currentLine.Count > 0 && !pendingSpace;
+                    var gap = glued || currentLine.Count == 0 ? 0.0 : baseSpaceWidth;
+
+                    if (currentLine.Count > 0 && !glued && currentWidth + gap + wordW > limit)
+                    {
+                        lines.Add((currentLine, EndsParagraph: false));
+                        currentLine = [];
+                        currentWidth = 0.0;
+                        glued = false;
+                        gap = 0.0;
+                    }
+
+                    currentLine.Add(new StyledWord(token, span.IsBold, span.IsItalic, span.IsUnderline, color, wordW, glued));
+                    currentWidth += gap + wordW;
+                    pendingSpace = false;
+                }
+            }
+        }
+
+        if (currentLine.Count > 0 || lines.Count == 0)
+        {
+            lines.Add((currentLine, EndsParagraph: true));
+        }
+
+        return lines;
+    }
+
+    private static List<string> SplitKeepingSpaces(string text)
+    {
+        var tokens = new List<string>();
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (text[i] == ' ')
+            {
+                tokens.Add(" ");
+                i++;
+            }
+            else
+            {
+                var start = i;
+                while (i < text.Length && text[i] != ' ')
+                {
+                    i++;
+                }
+                tokens.Add(text[start..i]);
+            }
+        }
+        return tokens;
+    }
+
+    private static unsafe FpdfFontT? TryLoadSystemTrueTypeFontUnsafe(
+        FpdfDocumentT doc,
+        string fontFamily,
+        bool isBold,
+        bool isItalic)
+    {
+        var fontPath = ResolveSystemTrueTypeFontPath(fontFamily, isBold, isItalic);
+        if (string.IsNullOrWhiteSpace(fontPath) || !File.Exists(fontPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var bytes = File.ReadAllBytes(fontPath);
+            if (bytes.Length == 0)
+            {
+                return null;
+            }
+
+            fixed (byte* ptr = bytes)
+            {
+                // font_type = 2 (FPDF_FONT_TRUETYPE), cid = 1 (supports full Unicode glyphs)
+                var loaded = fpdf_edit.FPDFTextLoadFont(doc, ptr, (uint)bytes.Length, font_type: 2, cid: 1);
+                return loaded is not null && loaded.__Instance != IntPtr.Zero ? loaded : null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? ResolveSystemTrueTypeFontPath(string fontFamily, bool isBold, bool isItalic)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        if (string.IsNullOrWhiteSpace(fontsDir) || !Directory.Exists(fontsDir))
+        {
+            return null;
+        }
+
+        var fam = (fontFamily ?? "Arial").Trim().ToLowerInvariant();
+        string[] candidates = fam switch
+        {
+            var s when s.Contains("calibri") => (isBold, isItalic) switch
+            {
+                (true, true) => ["calibriz.ttf", "arialbi.ttf"],
+                (true, false) => ["calibrib.ttf", "arialbd.ttf"],
+                (false, true) => ["calibrii.ttf", "ariali.ttf"],
+                _ => ["calibri.ttf", "arial.ttf"]
+            },
+            var s when s.Contains("segoe") => (isBold, isItalic) switch
+            {
+                (true, true) => ["segoeuiz.ttf", "arialbi.ttf"],
+                (true, false) => ["segoeuib.ttf", "arialbd.ttf"],
+                (false, true) => ["segoeuii.ttf", "ariali.ttf"],
+                _ => ["segoeui.ttf", "arial.ttf"]
+            },
+            var s when s.Contains("times") || s.Contains("cambria") || s.Contains("serif") => (isBold, isItalic) switch
+            {
+                (true, true) => ["timesbi.ttf"],
+                (true, false) => ["timesbd.ttf"],
+                (false, true) => ["timesi.ttf"],
+                _ => ["times.ttf"]
+            },
+            var s when s.Contains("georgia") => (isBold, isItalic) switch
+            {
+                (true, true) => ["georgiaz.ttf", "timesbi.ttf"],
+                (true, false) => ["georgiab.ttf", "timesbd.ttf"],
+                (false, true) => ["georgiai.ttf", "timesi.ttf"],
+                _ => ["georgia.ttf", "times.ttf"]
+            },
+            var s when s.Contains("verdana") => (isBold, isItalic) switch
+            {
+                (true, true) => ["verdanaz.ttf", "arialbi.ttf"],
+                (true, false) => ["verdanab.ttf", "arialbd.ttf"],
+                (false, true) => ["verdanai.ttf", "ariali.ttf"],
+                _ => ["verdana.ttf", "arial.ttf"]
+            },
+            var s when s.Contains("tahoma") => (isBold, isItalic) switch
+            {
+                (true, _) => ["tahomabd.ttf", "arialbd.ttf"],
+                _ => ["tahoma.ttf", "arial.ttf"]
+            },
+            var s when s.Contains("consolas") || s.Contains("courier") || s.Contains("mono") => (isBold, isItalic) switch
+            {
+                (true, true) => ["consolaz.ttf", "courbi.ttf"],
+                (true, false) => ["consolab.ttf", "courbd.ttf"],
+                (false, true) => ["consolai.ttf", "couri.ttf"],
+                _ => ["consola.ttf", "cour.ttf"]
+            },
+            _ => (isBold, isItalic) switch
+            {
+                (true, true) => ["arialbi.ttf"],
+                (true, false) => ["arialbd.ttf"],
+                (false, true) => ["ariali.ttf"],
+                _ => ["arial.ttf"]
+            }
+        };
+
+        foreach (var file in candidates)
+        {
+            var full = Path.Combine(fontsDir, file);
+            if (File.Exists(full))
+            {
+                return full;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ResolveStandardPdfFont(string family, bool bold, bool italic)
+    {
+        var fam = (family ?? "Helvetica").Trim().ToLowerInvariant();
+        if (fam.Contains("times") || fam.Contains("serif"))
+        {
+            return (bold, italic) switch
+            {
+                (true, true) => "Times-BoldItalic",
+                (true, false) => "Times-Bold",
+                (false, true) => "Times-Italic",
+                _ => "Times-Roman"
+            };
+        }
+
+        if (fam.Contains("courier") || fam.Contains("mono"))
+        {
+            return (bold, italic) switch
+            {
+                (true, true) => "Courier-BoldOblique",
+                (true, false) => "Courier-Bold",
+                (false, true) => "Courier-Oblique",
+                _ => "Courier"
+            };
+        }
+
+        return (bold, italic) switch
+        {
+            (true, true) => "Helvetica-BoldOblique",
+            (true, false) => "Helvetica-Bold",
+            (false, true) => "Helvetica-Oblique",
+            _ => "Helvetica"
+        };
     }
 
     private static void ApplyOcrTextLayerUnsafe(FpdfDocumentT doc, FpdfPageT page, OcrPageResult ocr)

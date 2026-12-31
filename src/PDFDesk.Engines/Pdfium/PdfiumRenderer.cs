@@ -511,12 +511,58 @@ public sealed class PdfiumRenderer : IPdfRenderer
 
                         var text = string.Empty;
                         var fontSize = 12.0;
+                        var fontFamily = "Helvetica";
+                        var isBold = false;
+                        var isItalic = false;
+                        PdfColor? fillColor = null;
+
                         if (objType == PdfPageObjectType.Text)
                         {
-                            float fs = 12f;
-                            if (fpdf_edit.FPDFTextObjGetFontSize(obj, ref fs) != 0 && fs > 0)
+                            // 1. Exact matrix-scaled font size
+                            float rawFs = 12f;
+                            var hasRawFs = fpdf_edit.FPDFTextObjGetFontSize(obj, ref rawFs) != 0 && rawFs > 0;
+                            var matrix = new FS_MATRIX_();
+                            var matrixScaleY = 1.0;
+                            if (fpdf_edit.FPDFPageObjGetMatrix(obj, matrix) != 0)
                             {
-                                fontSize = fs;
+                                var sy = Math.Sqrt(matrix.C * matrix.C + matrix.D * matrix.D);
+                                if (sy > 0.01 && sy < 1000)
+                                {
+                                    matrixScaleY = sy;
+                                }
+                            }
+
+                            var computedFs = hasRawFs ? rawFs * matrixScaleY : height * 0.80;
+                            fontSize = computedFs >= 4.0 && computedFs <= 144.0
+                                ? Math.Round(computedFs, 1)
+                                : Math.Round(Math.Clamp(height * 0.80, 6.0, 96.0), 1);
+
+                            // 2. Exact fill color (R, G, B, A)
+                            uint r = 0, g = 0, b = 0, a = 255;
+                            if (fpdf_edit.FPDFPageObjGetFillColor(obj, ref r, ref g, ref b, ref a) != 0)
+                            {
+                                fillColor = new PdfColor((byte)r, (byte)g, (byte)b, (byte)a);
+                            }
+
+                            // 3. Exact font family, weight (Bold), and flags (Italic)
+                            var font = fpdf_edit.FPDFTextObjGetFont(obj);
+                            if (font is not null && font.__Instance != IntPtr.Zero)
+                            {
+                                var rawFamily = ReadFontNameUnsafe(font, isBaseName: false);
+                                var rawBase = ReadFontNameUnsafe(font, isBaseName: true);
+                                var bestName = !string.IsNullOrWhiteSpace(rawFamily) ? rawFamily : rawBase;
+                                fontFamily = CleanPdfFontFamilyName(bestName);
+
+                                var weight = fpdf_edit.FPDFFontGetWeight(font);
+                                var flags = fpdf_edit.FPDFFontGetFlags(font);
+                                isBold = weight >= 600 ||
+                                         rawBase.Contains("Bold", StringComparison.OrdinalIgnoreCase) ||
+                                         rawBase.Contains("Black", StringComparison.OrdinalIgnoreCase) ||
+                                         rawBase.Contains("SemiBold", StringComparison.OrdinalIgnoreCase) ||
+                                         rawBase.Contains("Demi", StringComparison.OrdinalIgnoreCase);
+                                isItalic = (flags & 0x40) != 0 ||
+                                           rawBase.Contains("Italic", StringComparison.OrdinalIgnoreCase) ||
+                                           rawBase.Contains("Oblique", StringComparison.OrdinalIgnoreCase);
                             }
 
                             if (textPage is not null && textPage.__Instance != IntPtr.Zero)
@@ -533,7 +579,11 @@ public sealed class PdfiumRenderer : IPdfRenderer
                             ObjectType: objType,
                             PdfBounds: new Rect2D(left, bottom, width, height),
                             Text: text,
-                            FontSize: fontSize));
+                            FontSize: fontSize,
+                            FontFamily: fontFamily,
+                            IsBold: isBold,
+                            IsItalic: isItalic,
+                            FillColor: fillColor));
                     }
                 }
                 finally
@@ -731,6 +781,64 @@ public sealed class PdfiumRenderer : IPdfRenderer
 
         CloseDocument();
         _disposed = true;
+    }
+
+    private static unsafe string ReadFontNameUnsafe(FpdfFontT font, bool isBaseName)
+    {
+        var len = isBaseName
+            ? fpdf_edit.FPDFFontGetBaseFontName(font, null, 0)
+            : fpdf_edit.FPDFFontGetFamilyName(font, null, 0);
+        if (len <= 1 || len > 512)
+        {
+            return string.Empty;
+        }
+
+        var bytes = new byte[len];
+        fixed (byte* ptr = bytes)
+        {
+            if (isBaseName)
+            {
+                fpdf_edit.FPDFFontGetBaseFontName(font, (sbyte*)ptr, len);
+            }
+            else
+            {
+                fpdf_edit.FPDFFontGetFamilyName(font, (sbyte*)ptr, len);
+            }
+        }
+
+        return Encoding.UTF8.GetString(bytes).TrimEnd('\0').Trim();
+    }
+
+    private static string CleanPdfFontFamilyName(string rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return "Helvetica";
+        }
+
+        // Strip 6-character PDF subset prefix (e.g., "ABCDEE+Calibri-Bold" -> "Calibri-Bold")
+        var plusIdx = rawName.IndexOf('+');
+        var name = plusIdx >= 0 && plusIdx + 1 < rawName.Length
+            ? rawName[(plusIdx + 1)..]
+            : rawName;
+
+        // Strip style suffixes after '-' or ',' (e.g., "Calibri-BoldItalic" -> "Calibri")
+        var sepIdx = name.IndexOfAny(['-', ',']);
+        if (sepIdx > 0)
+        {
+            name = name[..sepIdx];
+        }
+
+        // Normalize common PDF PostScript names to Windows/system family names
+        return name.Trim() switch
+        {
+            "ArialMT" => "Arial",
+            "TimesNewRomanPSMT" or "TimesNewRomanPS" or "TimesNewRoman" => "Times New Roman",
+            "CourierNewPSMT" or "CourierNew" => "Courier New",
+            "SegoeUI" => "Segoe UI",
+            "CalibriLight" => "Calibri",
+            var other => string.IsNullOrWhiteSpace(other) ? "Helvetica" : other
+        };
     }
 
     private static List<PdfBookmarkItem> ReadBookmarkChildrenUnsafe(

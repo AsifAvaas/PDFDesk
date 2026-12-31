@@ -55,7 +55,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsPagesRibbon => ActiveRibbonTab == "Pages";
     public bool IsAnnotateRibbon => ActiveRibbonTab == "Annotate";
     public bool IsProtectRibbon => ActiveRibbonTab == "Protect";
-    public bool ShowContextSubBar => IsEditRibbon || IsPagesRibbon || IsAnnotateRibbon || IsProtectRibbon;
+    public bool ShowContextSubBar => IsPagesRibbon || IsAnnotateRibbon || IsProtectRibbon;
+    public bool ShowEditPdfLeftPanel => IsEditRibbon;
+    public bool ShowAllToolsLeftPanel => IsAllToolsOpen && !IsEditRibbon;
 
     public bool IsRightDrawerOpen => ActiveRightPanel != "None";
     public bool IsThumbnailsPanel => ActiveRightPanel == "Thumbnails";
@@ -114,6 +116,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsAnnotateRibbon));
         OnPropertyChanged(nameof(IsProtectRibbon));
         OnPropertyChanged(nameof(ShowContextSubBar));
+        OnPropertyChanged(nameof(ShowEditPdfLeftPanel));
+        OnPropertyChanged(nameof(ShowAllToolsLeftPanel));
+    }
+
+    partial void OnIsAllToolsOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowAllToolsLeftPanel));
     }
 
     partial void OnActiveRightPanelChanged(string value)
@@ -166,6 +175,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public CombineFilesViewModel CreateCombineFilesViewModel() =>
+        new(_rendererFactory, _pdfEditor, _coordinateMapper);
+
     public async Task MergePdfsAsync(IReadOnlyList<string> inputPaths, string outputPath)
     {
         ErrorMessage = null;
@@ -194,6 +206,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ErrorMessage = null;
         try
         {
+            ActiveDocument.EndInlineEdit();
+            ActiveDocument.SelectEditableObject(null);
             await ActiveDocument.SaveAsync();
             StatusMessage = ActiveDocument.StatusMessage;
             OnPropertyChanged(nameof(WindowTitle));
@@ -213,8 +227,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        ErrorMessage = null;
         await ActiveDocument.PrintAsync();
         StatusMessage = ActiveDocument.StatusMessage;
+        if (!string.IsNullOrWhiteSpace(ActiveDocument.ErrorMessage))
+        {
+            ErrorMessage = ActiveDocument.ErrorMessage;
+        }
     }
 
     [RelayCommand]
@@ -230,6 +249,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             IsAllToolsOpen = true;
         }
+    }
+
+    [RelayCommand]
+    private void ExitToViewMode()
+    {
+        if (ActiveDocument is { } doc)
+        {
+            doc.EndInlineEdit();
+            if (doc.IsEditContentMode)
+            {
+                doc.IsEditContentMode = false;
+            }
+            doc.SelectEditableObject(null);
+            doc.SelectToolCommand.Execute("Select");
+            doc.StatusMessage = "Viewing mode";
+        }
+
+        ActiveRibbonTab = "AllTools";
+        IsAllToolsOpen = false;
+        StatusMessage = "Returned to normal PDF viewing mode.";
+    }
+
+    [RelayCommand]
+    private void CloseEditPdfPanel()
+    {
+        ExitToViewMode();
     }
 
     [RelayCommand]
@@ -278,7 +323,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 : null;
         }
 
-        document.Dispose();
+        // Cancel background renders immediately, then defer native bitmap & PDFium disposal
+        // until after Avalonia's compositor finishes detaching the outgoing tab's Image controls!
+        document.CancelPendingWork();
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () =>
+            {
+                try
+                {
+                    document.Dispose();
+                }
+                catch
+                {
+                    // Ignore cleanup races on closed tab
+                }
+            },
+            Avalonia.Threading.DispatcherPriority.Background);
     }
 
     [RelayCommand]

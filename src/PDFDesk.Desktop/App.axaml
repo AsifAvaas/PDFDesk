@@ -2,6 +2,46 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PDFDesk.Desktop.App"
              RequestedThemeVariant="Light">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="StudioChromeBg" Color="#F3F3F3" />
+          <SolidColorBrush x:Key="StudioSurfaceBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="StudioSubBarBg" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="StudioCanvasBg" Color="#EAEAEA" />
+          <SolidColorBrush x:Key="StudioBorderSubtle" Color="#E5E5E5" />
+          <SolidColorBrush x:Key="StudioBorderMedium" Color="#D4D4D4" />
+          <SolidColorBrush x:Key="StudioTextPrimary" Color="#1F2937" />
+          <SolidColorBrush x:Key="StudioTextSecondary" Color="#374151" />
+          <SolidColorBrush x:Key="StudioTextMuted" Color="#6B7280" />
+          <SolidColorBrush x:Key="StudioHoverBg" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="StudioSubBarBtnBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="StudioSubBarBtnBorder" Color="#E2E8F0" />
+          <SolidColorBrush x:Key="StudioFloatingPillBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="StudioSaveAsBg" Color="#1F1F1F" />
+          <SolidColorBrush x:Key="StudioSaveAsFg" Color="#FFFFFF" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="StudioChromeBg" Color="#1C1C21" />
+          <SolidColorBrush x:Key="StudioSurfaceBg" Color="#24242B" />
+          <SolidColorBrush x:Key="StudioSubBarBg" Color="#2A2A33" />
+          <SolidColorBrush x:Key="StudioCanvasBg" Color="#141418" />
+          <SolidColorBrush x:Key="StudioBorderSubtle" Color="#363640" />
+          <SolidColorBrush x:Key="StudioBorderMedium" Color="#484856" />
+          <SolidColorBrush x:Key="StudioTextPrimary" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="StudioTextSecondary" Color="#D1D5DB" />
+          <SolidColorBrush x:Key="StudioTextMuted" Color="#9CA3AF" />
+          <SolidColorBrush x:Key="StudioHoverBg" Color="#32323D" />
+          <SolidColorBrush x:Key="StudioSubBarBtnBg" Color="#2E2E38" />
+          <SolidColorBrush x:Key="StudioSubBarBtnBorder" Color="#424250" />
+          <SolidColorBrush x:Key="StudioFloatingPillBg" Color="#282831" />
+          <SolidColorBrush x:Key="StudioSaveAsBg" Color="#1473E6" />
+          <SolidColorBrush x:Key="StudioSaveAsFg" Color="#FFFFFF" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
   </Application.Styles>

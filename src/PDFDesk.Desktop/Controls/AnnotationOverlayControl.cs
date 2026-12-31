@@ -193,13 +193,19 @@ public sealed class AnnotationOverlayControl : Control
         var pdfPt = Mapper.CanvasToPdf(new Point2D(pos.X, pos.Y), Page.PageSize, Document.ZoomLevel);
         var tool = Document.ActiveTool;
 
-        // First click outside an active Sticky Note or Text Box editor ONLY closes that editor
-        // (does NOT immediately spawn another sticky note or text box!)
+        // First click outside an active Sticky Note, Text Box, or Edit-PDF inline text box ONLY closes that editor
         if (Document.InlineEditingAnnotation is not null)
         {
             Document.EndInlineEdit();
             e.Handled = true;
             InvalidateVisual();
+            return;
+        }
+
+        if (Document.SelectedEditableObject is { IsEditingText: true })
+        {
+            Document.EndEditableObjectTextEdit();
+            e.Handled = true;
             return;
         }
 

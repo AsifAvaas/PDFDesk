@@ -1,0 +1,160 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PDFDesk.Desktop.Views.PrintDialogWindow"
+        Title="Print"
+        Width="780"
+        Height="560"
+        MinWidth="680"
+        MinHeight="500"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource StudioChromeBg}">
+
+  <DockPanel Margin="16">
+    <!-- Bottom Action Bar -->
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,14,0,0">
+      <TextBlock x:Name="StatusText"
+                 Grid.Column="0"
+                 VerticalAlignment="Center"
+                 FontSize="12"
+                 Foreground="{DynamicResource StudioTextMuted}" />
+      <Button x:Name="PrintButton"
+              Grid.Column="1"
+              Content="Print"
+              Click="OnPrintConfirmClick"
+              Background="#1473E6"
+              Foreground="#FFFFFF"
+              FontWeight="SemiBold"
+              FontSize="12.5"
+              Padding="24,7"
+              CornerRadius="6"
+              Margin="0,0,8,0" />
+      <Button Grid.Column="2"
+              Content="Cancel"
+              Click="OnCancelClick"
+              Background="{DynamicResource StudioSurfaceBg}"
+              BorderBrush="{DynamicResource StudioBorderMedium}"
+              BorderThickness="1"
+              Foreground="{DynamicResource StudioTextPrimary}"
+              FontSize="12.5"
+              Padding="18,7"
+              CornerRadius="6" />
+    </Grid>
+
+    <!-- Main 2-Column Acrobat-Style Layout -->
+    <Grid ColumnDefinitions="*,300">
+      <!-- LEFT: Printer & Print Settings -->
+      <ScrollViewer Grid.Column="0" Margin="0,0,14,0">
+        <StackPanel Spacing="12">
+          <!-- Printer & Copies Card -->
+          <Border Background="{DynamicResource StudioSurfaceBg}"
+                  BorderBrush="{DynamicResource StudioBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14,12">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="72,*">
+                <TextBlock Grid.Column="0" Text="Printer:" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource StudioTextPrimary}" VerticalAlignment="Center" />
+                <ComboBox x:Name="PrinterComboBox" Grid.Column="1" HorizontalAlignment="Stretch" FontSize="12.5" />
+              </Grid>
+
+              <Grid ColumnDefinitions="72,Auto,*">
+                <TextBlock Grid.Column="0" Text="Copies:" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource StudioTextPrimary}" VerticalAlignment="Center" />
+                <NumericUpDown x:Name="CopiesUpDown" Grid.Column="1" Minimum="1" Maximum="99" Value="1" Width="96" FormatString="0" />
+                <CheckBox x:Name="GrayscaleCheckBox"
+                          Grid.Column="2"
+                          Content="Print in grayscale (black and white)"
+                          Margin="14,0,0,0"
+                          FontSize="12"
+                          Foreground="{DynamicResource StudioTextPrimary}"
+                          IsCheckedChanged="OnPreviewOptionChanged" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Pages to Print Card -->
+          <Border Background="{DynamicResource StudioSurfaceBg}"
+                  BorderBrush="{DynamicResource StudioBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14,12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Pages to Print" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextPrimary}" />
+              <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                <RadioButton x:Name="PagesAllRadio" GroupName="PagesRange" Content="All" IsChecked="True" FontSize="12" IsCheckedChanged="OnPreviewOptionChanged" />
+                <RadioButton x:Name="PagesCurrentRadio" GroupName="PagesRange" Content="Current" FontSize="12" IsCheckedChanged="OnPreviewOptionChanged" />
+                <RadioButton x:Name="PagesCustomRadio" GroupName="PagesRange" Content="Pages" FontSize="12" IsCheckedChanged="OnPreviewOptionChanged" />
+                <TextBox x:Name="PagesRangeTextBox" Width="130" Watermark="e.g. 1-3, 5" FontSize="12" VerticalContentAlignment="Center" TextChanged="OnPagesRangeTextChanged" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Page Sizing & Handling Card -->
+          <Border Background="{DynamicResource StudioSurfaceBg}"
+                  BorderBrush="{DynamicResource StudioBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14,12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Page Sizing &amp; Handling" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextPrimary}" />
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" Margin="0,2,0,0">
+                <RadioButton x:Name="SizeFitRadio" Grid.Row="0" Grid.Column="0" GroupName="Sizing" Content="Fit" IsChecked="True" FontSize="12" Margin="0,0,0,6" IsCheckedChanged="OnPreviewOptionChanged" />
+                <RadioButton x:Name="SizeActualRadio" Grid.Row="0" Grid.Column="1" GroupName="Sizing" Content="Actual size" FontSize="12" Margin="0,0,0,6" IsCheckedChanged="OnPreviewOptionChanged" />
+                <RadioButton x:Name="SizeShrinkRadio" Grid.Row="1" Grid.Column="0" GroupName="Sizing" Content="Shrink oversized pages" FontSize="12" IsCheckedChanged="OnPreviewOptionChanged" />
+                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <RadioButton x:Name="SizeCustomRadio" GroupName="Sizing" Content="Custom Scale:" FontSize="12" IsCheckedChanged="OnPreviewOptionChanged" />
+                  <NumericUpDown x:Name="CustomScaleUpDown" Minimum="10" Maximum="400" Value="100" Width="82" FormatString="0" ValueChanged="OnCustomScaleChanged" />
+                  <TextBlock Text="%" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource StudioTextSecondary}" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Orientation Card -->
+          <Border Background="{DynamicResource StudioSurfaceBg}"
+                  BorderBrush="{DynamicResource StudioBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14,12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Orientation" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource StudioTextPrimary}" />
+              <StackPanel Orientation="Horizontal" Spacing="18">
+                <RadioButton x:Name="OrientAutoRadio" GroupName="Orientation" Content="Auto" IsChecked="True" FontSize="12" />
+                <RadioButton x:Name="OrientPortraitRadio" GroupName="Orientation" Content="Portrait" FontSize="12" />
+                <RadioButton x:Name="OrientLandscapeRadio" GroupName="Orientation" Content="Landscape" FontSize="12" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- RIGHT: Live Page Preview -->
+      <Border Grid.Column="1"
+              Background="{DynamicResource StudioSurfaceBg}"
+              BorderBrush="{DynamicResource StudioBorderSubtle}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="12">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,8">
+            <TextBlock x:Name="PreviewMetaText" Text="Preview" FontSize="11.5" Foreground="{DynamicResource StudioTextMuted}" HorizontalAlignment="Center" />
+          </StackPanel>
+
+          <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto" Margin="0,10,0,0">
+            <Button x:Name="PrevPreviewBtn" Grid.Column="0" Content="&lt;" Click="OnPrevPreviewClick" Width="32" Height="28" HorizontalContentAlignment="Center" />
+            <TextBlock x:Name="PreviewPageCounterText" Grid.Column="1" Text="Page 1 of 1" FontSize="12" Foreground="{DynamicResource StudioTextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Button x:Name="NextPreviewBtn" Grid.Column="2" Content="&gt;" Click="OnNextPreviewClick" Width="32" Height="28" HorizontalContentAlignment="Center" />
+          </Grid>
+
+          <Border Background="{DynamicResource StudioCanvasBg}"
+                  BorderBrush="{DynamicResource StudioBorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="10">
+            <Image x:Name="PreviewImage" Stretch="Uniform" />
+          </Border>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

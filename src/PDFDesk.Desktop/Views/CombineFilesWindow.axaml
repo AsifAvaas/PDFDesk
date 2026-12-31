@@ -1,0 +1,366 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PDFDesk.Desktop.ViewModels"
+        xmlns:svc="using:PDFDesk.Desktop.Services"
+        x:Class="PDFDesk.Desktop.Views.CombineFilesWindow"
+        x:DataType="vm:CombineFilesViewModel"
+        Title="Combine files — PDFDesk"
+        Width="1120"
+        Height="740"
+        MinWidth="820"
+        MinHeight="540"
+        WindowStartupLocation="CenterOwner">
+
+  <DockPanel>
+    <!-- 1. Top Toolbar (Acrobat-style Combine Files Header) -->
+    <Border DockPanel.Dock="Top"
+            Background="#FFFFFF"
+            BorderBrush="#E5E5E5"
+            BorderThickness="0,0,0,1"
+            Padding="18,10">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <!-- Left: Title & Summary -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="Combine files" FontSize="16" FontWeight="SemiBold" Foreground="#1F2937" VerticalAlignment="Center" />
+          <Border Background="#F3F4F6" CornerRadius="10" Padding="9,3" VerticalAlignment="Center">
+            <TextBlock Text="{Binding SummaryBadge}" FontSize="11.5" Foreground="#4B5563" />
+          </Border>
+        </StackPanel>
+
+        <!-- Center: Add files, Delete, Reorder, Grid/List View -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6" VerticalAlignment="Center">
+          <Button Click="OnAddFilesClick"
+                  Background="Transparent"
+                  BorderBrush="#D1D5DB"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="10,5"
+                  ToolTip.Tip="Add one or more PDF files">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Path Data="M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M12,11 V17 M9,14 H15"
+                    Stroke="#1F2937" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" />
+              <TextBlock Text="Add files" FontSize="12.5" Foreground="#1F2937" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button Command="{Binding RemoveSelectedFileCommand}"
+                  IsEnabled="{Binding HasSelectedFile}"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Width="34" Height="32"
+                  CornerRadius="6"
+                  ToolTip.Tip="Delete selected PDF (Del)">
+            <Path Data="M4,7 H20 M10,11 V17 M14,11 V17 M6,7 L7,20 H17 L18,7 M9,7 V4 H15 V7"
+                  Stroke="#374151" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <Border Width="1" Height="20" Background="#E5E5E5" Margin="4,0" />
+
+          <Button Command="{Binding MoveSelectedLeftCommand}"
+                  IsEnabled="{Binding HasSelectedFile}"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Padding="7,4"
+                  CornerRadius="5"
+                  ToolTip.Tip="Move selected file earlier">
+            <TextBlock Text="◀" FontSize="12" Foreground="#374151" />
+          </Button>
+          <Button Command="{Binding MoveSelectedRightCommand}"
+                  IsEnabled="{Binding HasSelectedFile}"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Padding="7,4"
+                  CornerRadius="5"
+                  ToolTip.Tip="Move selected file later">
+            <TextBlock Text="▶" FontSize="12" Foreground="#374151" />
+          </Button>
+
+          <Border Width="1" Height="20" Background="#E5E5E5" Margin="4,0" />
+
+          <!-- Grid View / List View Toggle -->
+          <Button Command="{Binding SetGridViewCommand}"
+                  Background="{Binding IsGridView, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Width="32" Height="30"
+                  CornerRadius="5"
+                  ToolTip.Tip="Thumbnail Grid View">
+            <Path Data="M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z"
+                  Stroke="{Binding IsGridView, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" />
+          </Button>
+          <Button Command="{Binding SetListViewCommand}"
+                  Background="{Binding IsListView, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Width="32" Height="30"
+                  CornerRadius="5"
+                  ToolTip.Tip="List View">
+            <Path Data="M4,6 H20 M4,12 H20 M4,18 H20"
+                  Stroke="{Binding IsListView, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform" />
+          </Button>
+        </StackPanel>
+
+        <!-- Right: Close & Combine Pill Buttons -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="Close"
+                  Click="OnCloseClick"
+                  Background="#FFFFFF"
+                  Foreground="#1F2937"
+                  BorderBrush="#1F2937"
+                  BorderThickness="1.2"
+                  CornerRadius="16"
+                  Padding="16,6"
+                  FontSize="12.5"
+                  FontWeight="Medium" />
+          <Button Content="Combine &amp; Save"
+                  Click="OnCombineClick"
+                  IsEnabled="{Binding CanCombine}"
+                  Background="#1473E6"
+                  Foreground="#FFFFFF"
+                  CornerRadius="16"
+                  Padding="18,6"
+                  FontSize="12.5"
+                  FontWeight="SemiBold" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Error Banner -->
+    <Border DockPanel.Dock="Top"
+            Background="#FEF2F2"
+            BorderBrush="#FECACA"
+            BorderThickness="0,0,0,1"
+            Padding="14,7"
+            IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock Text="{Binding ErrorMessage}" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" />
+    </Border>
+
+    <!-- Bottom Status Strip -->
+    <Border DockPanel.Dock="Bottom"
+            Background="#FFFFFF"
+            BorderBrush="#E5E5E5"
+            BorderThickness="0,1,0,0"
+            Padding="16,6">
+      <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#4B5563" />
+    </Border>
+
+    <!-- 2. Main Visual Workspace -->
+    <Grid Background="#F5F5F5">
+      <!-- Empty Drop / Add Prompt -->
+      <Border HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Background="#FFFFFF"
+              BorderBrush="#D1D5DB"
+              BorderThickness="1.5"
+              CornerRadius="12"
+              Padding="44,36"
+              IsVisible="{Binding !HasFiles}">
+        <StackPanel Spacing="12" HorizontalAlignment="Center">
+          <TextBlock Text="Combine multiple PDFs into one" FontSize="18" FontWeight="SemiBold" Foreground="#1F2937" HorizontalAlignment="Center" />
+          <TextBlock Text="Add PDFs one by one or in batches, drag cards to arrange the order, preview pages, then save anywhere."
+                     FontSize="13" Foreground="#6B7280" TextWrapping="Wrap" MaxWidth="380" TextAlignment="Center" />
+          <Button Content="+ Add PDF Files"
+                  Click="OnAddFilesClick"
+                  HorizontalAlignment="Center"
+                  Background="#1473E6"
+                  Foreground="#FFFFFF"
+                  FontWeight="SemiBold"
+                  CornerRadius="18"
+                  Padding="20,9"
+                  Margin="0,6,0,0" />
+        </StackPanel>
+      </Border>
+
+      <!-- Thumbnail Grid View -->
+      <ScrollViewer IsVisible="{Binding HasFiles}" Padding="28,24,56,28">
+        <Grid>
+          <!-- GRID MODE -->
+          <ItemsControl ItemsSource="{Binding Files}" IsVisible="{Binding IsGridView}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:CombineFileItemViewModel">
+                <Border Margin="14,12"
+                        Padding="10"
+                        CornerRadius="8"
+                        Background="Transparent"
+                        BorderBrush="{Binding IsSelected, Converter={x:Static svc:UiConverters.CurrentPageBorderBrush}}"
+                        BorderThickness="2"
+                        DragDrop.AllowDrop="True"
+                        Tag="{Binding}"
+                        Loaded="OnFileCardLoaded"
+                        PointerPressed="OnFileCardPointerPressed"
+                        PointerMoved="OnFileCardPointerMoved">
+                  <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <!-- Stacked Multi-Page Visual Card -->
+                    <Grid Width="{Binding $parent[Window].((vm:CombineFilesViewModel)DataContext).CardThumbnailWidth}"
+                          Height="{Binding $parent[Window].((vm:CombineFilesViewModel)DataContext).CardThumbnailHeight}">
+                      <!-- Back stacked sheets for multi-page PDFs -->
+                      <Border IsVisible="{Binding IsMultiPage}"
+                              Background="#FFFFFF"
+                              BorderBrush="#9CA3AF"
+                              BorderThickness="1"
+                              Margin="6,-6,-6,6" />
+                      <Border IsVisible="{Binding IsMultiPage}"
+                              Background="#FFFFFF"
+                              BorderBrush="#9CA3AF"
+                              BorderThickness="1"
+                              Margin="3,-3,-3,3" />
+
+                      <!-- Front Page Preview -->
+                      <Border Background="#FFFFFF"
+                              BorderBrush="#D1D5DB"
+                              BorderThickness="1"
+                              BoxShadow="0 2 8 0 #22000000">
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" Margin="2" />
+                      </Border>
+
+                      <!-- Sequence Badge (#1, #2...) -->
+                      <Border HorizontalAlignment="Left"
+                              VerticalAlignment="Top"
+                              Margin="5"
+                              Background="#CC1F2937"
+                              CornerRadius="4"
+                              Padding="5,1">
+                        <TextBlock Text="{Binding OrderNumber, StringFormat='#{0}'}" FontSize="10" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                      </Border>
+
+                      <!-- Quick Preview & Remove Buttons -->
+                      <StackPanel Orientation="Horizontal"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Top"
+                                  Margin="4"
+                                  Spacing="3">
+                        <Button Click="OnPreviewCardClick"
+                                Tag="{Binding}"
+                                Background="#EEFFFFFF"
+                                BorderBrush="#D1D5DB"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="5,2"
+                                ToolTip.Tip="Preview pages">
+                          <Path Data="M2,12 C5,7 9,5 12,5 C15,5 19,7 22,12 C19,17 15,19 12,19 C9,19 5,17 2,12 Z M12,9 A3,3 0 1,0 12,15 A3,3 0 1,0 12,9"
+                                Stroke="#1F2937" StrokeThickness="1.5" Width="12" Height="12" Stretch="Uniform" />
+                        </Button>
+                        <Button Click="OnRemoveCardClick"
+                                Tag="{Binding}"
+                                Background="#EEFEE2E2"
+                                BorderBrush="#FCA5A5"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="5,2"
+                                ToolTip.Tip="Remove file">
+                          <TextBlock Text="×" FontSize="11" FontWeight="Bold" Foreground="#B91C1C" />
+                        </Button>
+                      </StackPanel>
+                    </Grid>
+
+                    <!-- File Name & Page Count -->
+                    <StackPanel Spacing="1" HorizontalAlignment="Center" MaxWidth="150">
+                      <TextBlock Text="{Binding FileName}"
+                                 FontSize="12"
+                                 FontWeight="Medium"
+                                 Foreground="#1F2937"
+                                 TextTrimming="CharacterEllipsis"
+                                 HorizontalAlignment="Center"
+                                 ToolTip.Tip="{Binding FilePath}" />
+                      <TextBlock Text="{Binding PageCountLabel}"
+                                 FontSize="11"
+                                 Foreground="#6B7280"
+                                 HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- LIST MODE -->
+          <ItemsControl ItemsSource="{Binding Files}" IsVisible="{Binding IsListView}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Vertical" Spacing="6" MaxWidth="760" HorizontalAlignment="Center" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:CombineFileItemViewModel">
+                <Border Background="#FFFFFF"
+                        BorderBrush="{Binding IsSelected, Converter={x:Static svc:UiConverters.CurrentPageBorderBrush}}"
+                        BorderThickness="1.5"
+                        CornerRadius="8"
+                        Padding="12,8"
+                        DragDrop.AllowDrop="True"
+                        Tag="{Binding}"
+                        Loaded="OnFileCardLoaded"
+                        PointerPressed="OnFileCardPointerPressed"
+                        PointerMoved="OnFileCardPointerMoved">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding OrderNumber, StringFormat='#{0}'}" FontSize="12" FontWeight="Bold" Foreground="#6B7280" VerticalAlignment="Center" Width="32" />
+                    <Border Grid.Column="1" Width="34" Height="44" Background="#F9FAFB" BorderBrush="#E5E5E5" BorderThickness="1" Margin="0,0,12,0">
+                      <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                    </Border>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding FileName}" FontSize="13" FontWeight="Medium" Foreground="#1F2937" />
+                      <TextBlock Text="{Binding PageCountLabel}" FontSize="11.5" Foreground="#6B7280" />
+                    </StackPanel>
+                    <Button Grid.Column="3" Content="Preview" Click="OnPreviewCardClick" Tag="{Binding}" Padding="10,4" Margin="8,0" VerticalAlignment="Center" />
+                    <Button Grid.Column="4" Content="Remove" Click="OnRemoveCardClick" Tag="{Binding}" Background="#FEE2E2" Foreground="#B91C1C" Padding="10,4" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </ScrollViewer>
+
+      <!-- Bottom-Right Card Zoom Controls (+ / -) matching reference screenshot -->
+      <Border HorizontalAlignment="Right"
+              VerticalAlignment="Bottom"
+              Margin="0,0,14,14"
+              Background="#FFFFFF"
+              BorderBrush="#E5E5E5"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="4"
+              BoxShadow="0 2 8 0 #1A000000"
+              IsVisible="{Binding HasFiles}">
+        <StackPanel Spacing="4">
+          <Button Command="{Binding ZoomInCardsCommand}" Background="Transparent" BorderThickness="0" Width="28" Height="28" ToolTip.Tip="Larger thumbnails">
+            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M11,8 V14 M8,11 H14" Stroke="#374151" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" />
+          </Button>
+          <Button Command="{Binding ZoomOutCardsCommand}" Background="Transparent" BorderThickness="0" Width="28" Height="28" ToolTip.Tip="Smaller thumbnails">
+            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M8,11 H14" Stroke="#374151" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" />
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <!-- 3. Full-Page Preview Overlay Modal (inspect every page of a queued PDF before combining) -->
+      <Border Background="#99000000"
+              IsVisible="{Binding IsPreviewOpen}"
+              Padding="32">
+        <Border Background="#FFFFFF"
+                CornerRadius="12"
+                MaxWidth="780"
+                BoxShadow="0 10 32 0 #55000000">
+          <DockPanel>
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,12">
+              <TextBlock Grid.Column="0" Text="{Binding PreviewHeaderText}" FontSize="14" FontWeight="SemiBold" Foreground="#1F2937" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="◀ Prev" Command="{Binding PreviewPreviousPageCommand}" IsEnabled="{Binding CanPreviewPrev}" Padding="10,4" Margin="0,0,6,0" />
+              <Button Grid.Column="2" Content="Next ▶" Command="{Binding PreviewNextPageCommand}" IsEnabled="{Binding CanPreviewNext}" Padding="10,4" Margin="0,0,10,0" />
+              <Button Grid.Column="3" Content="Close" Command="{Binding ClosePreviewCommand}" Background="#1F2937" Foreground="#FFFFFF" CornerRadius="14" Padding="12,4" />
+            </Grid>
+
+            <Border Background="#EAEAEA" Padding="16">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                <Border Background="#FFFFFF" HorizontalAlignment="Center" BoxShadow="0 2 12 0 #33000000">
+                  <Image Source="{Binding PreviewBitmap}" Stretch="Uniform" MaxHeight="560" />
+                </Border>
+              </ScrollViewer>
+            </Border>
+          </DockPanel>
+        </Border>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

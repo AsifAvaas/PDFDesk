@@ -15,21 +15,45 @@ public sealed class ProEditingAndOcrTests
         var clusterer = new TextBlockClusterer();
         var runs = new List<PdfPageObjectInfo>
         {
-            // Line 1 (two runs on same baseline y=700)
-            new(0, PdfPageObjectType.Text, new Rect2D(72, 700, 45, 12), "Hello", 12),
-            new(1, PdfPageObjectType.Text, new Rect2D(122, 700, 45, 12), "World", 12),
-            // Line 2 (directly below line 1, y=684)
-            new(2, PdfPageObjectType.Text, new Rect2D(72, 684, 90, 12), "Second line", 12),
+            // Line 1 (two runs on same baseline y=700, spanning a full wrapped prose line)
+            new(0, PdfPageObjectType.Text, new Rect2D(72, 700, 120, 12), "Hello wonderful", 12),
+            new(1, PdfPageObjectType.Text, new Rect2D(196, 700, 130, 12), "World of paragraphs", 12),
+            // Line 2 (directly below line 1, y=684, continuation of the wrapped paragraph)
+            new(2, PdfPageObjectType.Text, new Rect2D(72, 684, 140, 12), "Second line continues", 12),
             // Separate distant paragraph (y=500)
             new(3, PdfPageObjectType.Text, new Rect2D(72, 500, 100, 12), "Footer note", 12)
         };
 
         var blocks = clusterer.Cluster(runs);
         Assert.Equal(2, blocks.Count);
-        Assert.Equal("Hello World\nSecond line", blocks[0].Text);
+        Assert.Equal("Hello wonderful World of paragraphs Second line continues", blocks[0].Text);
         Assert.Equal([0, 1, 2], blocks[0].ObjectIndices);
         Assert.Equal("Footer note", blocks[1].Text);
         Assert.Equal([3], blocks[1].ObjectIndices);
+    }
+
+    [Fact]
+    public void TextBlockClusterer_PreservesInlineBoldSpansAndDetectsUnderlinePaths()
+    {
+        var clusterer = new TextBlockClusterer();
+        var objects = new List<PdfPageObjectInfo>
+        {
+            new(0, PdfPageObjectType.Text, new Rect2D(72, 700, 80, 12), "Subject:", 12, "Times New Roman", IsBold: true),
+            new(1, PdfPageObjectType.Text, new Rect2D(156, 700, 140, 12), "Funding Letter", 12, "Times New Roman", IsBold: false),
+            // Thin horizontal underline path right underneath both runs
+            new(2, PdfPageObjectType.Path, new Rect2D(72, 698, 224, 1.0))
+        };
+
+        var blocks = clusterer.Cluster(objects);
+        var block = Assert.Single(blocks);
+        Assert.True(block.IsUnderline);
+        Assert.Contains(2, block.ObjectIndices);
+        Assert.NotNull(block.Spans);
+        Assert.Equal(2, block.Spans!.Count);
+        Assert.True(block.Spans[0].IsBold);
+        Assert.True(block.Spans[0].IsUnderline);
+        Assert.False(block.Spans[1].IsBold);
+        Assert.True(block.Spans[1].IsUnderline);
     }
 
     [Fact]
