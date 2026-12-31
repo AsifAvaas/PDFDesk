@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -16,10 +14,6 @@ public sealed record SignatureModalResult(byte[] BgraPixels, int Width, int Heig
 public partial class SignatureModalWindow : Window
 {
     private readonly SignatureLibraryService _libraryService;
-    private readonly List<List<(double X, double Y)>> _strokes = [];
-    private List<(double X, double Y)>? _activeStroke;
-    private Polyline? _activePolyline;
-
     private SKColor _inkSkColor = new(17, 24, 39, 255);
     private IBrush _inkAvaloniaBrush = new SolidColorBrush(Color.FromRgb(17, 24, 39));
     private string? _uploadedFilePath;
@@ -105,54 +99,17 @@ public partial class SignatureModalWindow : Window
         };
 
         TypedPreviewText.Foreground = _inkAvaloniaBrush;
+        DrawPad.SetInkBrush(_inkAvaloniaBrush);
+
+        var activeRing = new SolidColorBrush(Color.FromRgb(20, 115, 230));
+        InkRingBlack.BorderBrush = tag == "black" ? activeRing : Brushes.Transparent;
+        InkRingBlue.BorderBrush = tag == "blue" ? activeRing : Brushes.Transparent;
+        InkRingNavy.BorderBrush = tag == "navy" ? activeRing : Brushes.Transparent;
     }
 
     private void OnClearDrawClick(object? sender, RoutedEventArgs e)
     {
-        _strokes.Clear();
-        DrawCanvas.Children.Clear();
-    }
-
-    private void OnDrawPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(DrawCanvas).Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
-        var pt = e.GetPosition(DrawCanvas);
-        _activeStroke = [(pt.X, pt.Y)];
-        _strokes.Add(_activeStroke);
-
-        _activePolyline = new Polyline
-        {
-            Stroke = _inkAvaloniaBrush,
-            StrokeThickness = 3.0,
-            StrokeLineCap = PenLineCap.Round,
-            StrokeJoin = PenLineJoin.Round,
-            Points = [pt]
-        };
-        DrawCanvas.Children.Add(_activePolyline);
-        e.Pointer.Capture(DrawCanvas);
-    }
-
-    private void OnDrawPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (_activeStroke is null || _activePolyline is null)
-        {
-            return;
-        }
-
-        var pt = e.GetPosition(DrawCanvas);
-        _activeStroke.Add((pt.X, pt.Y));
-        _activePolyline.Points.Add(pt);
-    }
-
-    private void OnDrawPointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        _activeStroke = null;
-        _activePolyline = null;
-        e.Pointer.Capture(null);
+        DrawPad.Clear();
     }
 
     private void OnTypedNameChanged(object? sender, TextChangedEventArgs e)
@@ -193,54 +150,72 @@ public partial class SignatureModalWindow : Window
 
     private void OnConfirmClick(object? sender, RoutedEventArgs e)
     {
-        switch (ModeTabControl.SelectedIndex)
+        ValidationHintText.IsVisible = false;
+
+        try
         {
-            case 0: // Draw
+            switch (ModeTabControl.SelectedIndex)
             {
-                if (_strokes.Count == 0)
+                case 0: // Draw
                 {
-                    return;
+                    if (!DrawPad.HasStrokes)
+                    {
+                        ShowValidationHint("Please draw your signature in the white pad above first.");
+                        return;
+                    }
+
+                    var w = Math.Max(480, (int)Math.Round(DrawPad.Bounds.Width > 10 ? DrawPad.Bounds.Width : 520));
+                    var h = Math.Max(160, (int)Math.Round(DrawPad.Bounds.Height > 10 ? DrawPad.Bounds.Height : 170));
+                    var (pixels, pxW, pxH) = SignatureLibraryService.RenderDrawnSignature(DrawPad.Strokes, w, h, _inkSkColor);
+                    _libraryService.SaveSignatureFromBgra("DrawnSignature", pixels, pxW, pxH);
+                    Result = new SignatureModalResult(pixels, pxW, pxH, "Drawn Signature");
+                    Close(Result);
+                    break;
                 }
 
-                var w = Math.Max(460, (int)Math.Round(DrawCanvas.Bounds.Width));
-                var h = Math.Max(160, (int)Math.Round(DrawCanvas.Bounds.Height));
-                var (pixels, pxW, pxH) = SignatureLibraryService.RenderDrawnSignature(_strokes, w, h, _inkSkColor);
-                _libraryService.SaveSignatureFromBgra("DrawnSignature", pixels, pxW, pxH);
-                Result = new SignatureModalResult(pixels, pxW, pxH, "Drawn Signature");
-                Close(Result);
-                break;
-            }
-
-            case 1: // Type
-            {
-                var name = TypedNameBox.Text?.Trim();
-                if (string.IsNullOrWhiteSpace(name))
+                case 1: // Type
                 {
-                    return;
+                    var name = TypedNameBox.Text?.Trim();
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        ShowValidationHint("Please type your name above first.");
+                        return;
+                    }
+
+                    var (pixels, pxW, pxH) = SignatureLibraryService.RenderTypedSignature(name, _inkSkColor);
+                    _libraryService.SaveSignatureFromBgra(name, pixels, pxW, pxH);
+                    Result = new SignatureModalResult(pixels, pxW, pxH, name);
+                    Close(Result);
+                    break;
                 }
 
-                var (pixels, pxW, pxH) = SignatureLibraryService.RenderTypedSignature(name, _inkSkColor);
-                _libraryService.SaveSignatureFromBgra(name, pixels, pxW, pxH);
-                Result = new SignatureModalResult(pixels, pxW, pxH, name);
-                Close(Result);
-                break;
-            }
-
-            case 2: // Upload
-            {
-                if (string.IsNullOrWhiteSpace(_uploadedFilePath) || !File.Exists(_uploadedFilePath))
+                case 2: // Upload
                 {
-                    return;
-                }
+                    if (string.IsNullOrWhiteSpace(_uploadedFilePath) || !File.Exists(_uploadedFilePath))
+                    {
+                        ShowValidationHint("Please choose a PNG/JPG signature image first.");
+                        return;
+                    }
 
-                var (pixels, pxW, pxH) = ImageLoaderService.LoadImageAsBgra(_uploadedFilePath);
-                var name = System.IO.Path.GetFileNameWithoutExtension(_uploadedFilePath);
-                _libraryService.SaveSignatureFromBgra(name, pixels, pxW, pxH);
-                Result = new SignatureModalResult(pixels, pxW, pxH, name);
-                Close(Result);
-                break;
+                    var (pixels, pxW, pxH) = ImageLoaderService.LoadImageAsBgra(_uploadedFilePath);
+                    var name = System.IO.Path.GetFileNameWithoutExtension(_uploadedFilePath);
+                    _libraryService.SaveSignatureFromBgra(name, pixels, pxW, pxH);
+                    Result = new SignatureModalResult(pixels, pxW, pxH, name);
+                    Close(Result);
+                    break;
+                }
             }
         }
+        catch (Exception ex)
+        {
+            ShowValidationHint($"Could not save signature: {ex.Message}");
+        }
+    }
+
+    private void ShowValidationHint(string message)
+    {
+        ValidationHintText.Text = message;
+        ValidationHintText.IsVisible = true;
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e)

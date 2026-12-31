@@ -23,19 +23,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private DocumentViewModel? _activeDocument;
 
     [ObservableProperty]
-    private string _activeRibbonTab = "Home";
+    private string _activeRibbonTab = "AllTools";
 
     [ObservableProperty]
-    private bool _isLeftSidebarOpen = true;
+    private bool _isAllToolsOpen = true;
 
     [ObservableProperty]
-    private int _activeSidebarTab;
+    private string _activeRightPanel = "None";
 
     [ObservableProperty]
-    private bool _isRightInspectorOpen;
-
-    [ObservableProperty]
-    private bool _isDarkTheme = true;
+    private bool _isDarkTheme;
 
     [ObservableProperty]
     private bool _invertPageColors;
@@ -51,12 +48,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public bool HasActiveDocument => ActiveDocument is not null;
     public string WindowTitle => ActiveDocument is not null ? $"{ActiveDocument.TabTitle} — PDFDesk" : "PDFDesk";
-    public string ThemeToggleLabel => IsDarkTheme ? "Light UI" : "Dark UI";
-    public bool IsHomeRibbon => ActiveRibbonTab == "Home";
-    public bool IsAnnotateRibbon => ActiveRibbonTab == "Annotate";
+    public string ThemeToggleLabel => IsDarkTheme ? "Light" : "Dark";
+
+    public bool IsAllToolsTab => ActiveRibbonTab == "AllTools";
     public bool IsEditRibbon => ActiveRibbonTab == "Edit";
     public bool IsPagesRibbon => ActiveRibbonTab == "Pages";
+    public bool IsAnnotateRibbon => ActiveRibbonTab == "Annotate";
     public bool IsProtectRibbon => ActiveRibbonTab == "Protect";
+    public bool ShowContextSubBar => IsEditRibbon || IsPagesRibbon || IsAnnotateRibbon || IsProtectRibbon;
+
+    public bool IsRightDrawerOpen => ActiveRightPanel != "None";
+    public bool IsThumbnailsPanel => ActiveRightPanel == "Thumbnails";
+    public bool IsOutlinePanel => ActiveRightPanel == "Outline";
+    public bool IsCommentsPanel => ActiveRightPanel == "Comments";
+    public bool IsInspectorPanel => ActiveRightPanel == "Inspector";
+    public string RightPanelTitle => ActiveRightPanel switch
+    {
+        "Thumbnails" => "Page thumbnails",
+        "Outline" => "Bookmarks",
+        "Comments" => "Comments",
+        "Inspector" => "Properties & Inspector",
+        _ => string.Empty
+    };
 
     public MainWindowViewModel(
         Func<IPdfRenderer> rendererFactory,
@@ -74,7 +87,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var engines = new List<string> { "PDFium" };
         if (_pdfEditor.IsQpdfAvailable) engines.Add("qpdf");
         if (_ocrEngine.IsAvailable) engines.Add("Tesseract");
-        _engineStatus = $"{string.Join(" + ", engines)}: Ready";
+        _engineStatus = $"{string.Join(" + ", engines)}";
     }
 
     partial void OnActiveDocumentChanged(DocumentViewModel? value)
@@ -95,11 +108,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     partial void OnActiveRibbonTabChanged(string value)
     {
-        OnPropertyChanged(nameof(IsHomeRibbon));
-        OnPropertyChanged(nameof(IsAnnotateRibbon));
+        OnPropertyChanged(nameof(IsAllToolsTab));
         OnPropertyChanged(nameof(IsEditRibbon));
         OnPropertyChanged(nameof(IsPagesRibbon));
+        OnPropertyChanged(nameof(IsAnnotateRibbon));
         OnPropertyChanged(nameof(IsProtectRibbon));
+        OnPropertyChanged(nameof(ShowContextSubBar));
+    }
+
+    partial void OnActiveRightPanelChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsRightDrawerOpen));
+        OnPropertyChanged(nameof(IsThumbnailsPanel));
+        OnPropertyChanged(nameof(IsOutlinePanel));
+        OnPropertyChanged(nameof(IsCommentsPanel));
+        OnPropertyChanged(nameof(IsInspectorPanel));
+        OnPropertyChanged(nameof(RightPanelTitle));
     }
 
     partial void OnIsDarkThemeChanged(bool value)
@@ -196,11 +220,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void SelectRibbonTab(string tabName)
     {
-        if (!string.IsNullOrWhiteSpace(tabName))
+        if (string.IsNullOrWhiteSpace(tabName))
         {
-            ActiveRibbonTab = tabName;
+            return;
+        }
+
+        ActiveRibbonTab = tabName;
+        if (tabName == "AllTools")
+        {
+            IsAllToolsOpen = true;
         }
     }
+
+    [RelayCommand]
+    private void ToggleAllTools() => IsAllToolsOpen = !IsAllToolsOpen;
+
+    [RelayCommand]
+    private void CloseAllTools() => IsAllToolsOpen = false;
+
+    [RelayCommand]
+    private void ToggleRightPanel(string panelName)
+    {
+        ActiveRightPanel = ActiveRightPanel == panelName ? "None" : panelName;
+    }
+
+    [RelayCommand]
+    private void CloseRightPanel() => ActiveRightPanel = "None";
+
+    public void OpenInspectorPanel() => ActiveRightPanel = "Inspector";
 
     [RelayCommand]
     private void SelectDocumentTab(DocumentViewModel document)
@@ -233,12 +280,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         document.Dispose();
     }
-
-    [RelayCommand]
-    private void ToggleLeftSidebar() => IsLeftSidebarOpen = !IsLeftSidebarOpen;
-
-    [RelayCommand]
-    private void ToggleRightInspector() => IsRightInspectorOpen = !IsRightInspectorOpen;
 
     [RelayCommand]
     private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;

@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:PDFDesk.Desktop.Controls"
         x:Class="PDFDesk.Desktop.Views.SignatureModalWindow"
         Title="Create or Select E-Signature"
         Width="560"
@@ -9,22 +10,34 @@
 
   <DockPanel Margin="16">
     <!-- Bottom Action Buttons -->
-    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
-      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <TextBlock Text="Ink:" VerticalAlignment="Center" FontSize="12" Opacity="0.8" />
-        <Button Width="22" Height="22" Background="#111827" Click="OnInkColorClick" Tag="black" ToolTip.Tip="Black Ink" />
-        <Button Width="22" Height="22" Background="#1D4ED8" Click="OnInkColorClick" Tag="blue" ToolTip.Tip="Blue Ink" />
-        <Button Width="22" Height="22" Background="#0F172A" Click="OnInkColorClick" Tag="navy" ToolTip.Tip="Dark Navy Ink" />
-      </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,0">
+      <TextBlock x:Name="ValidationHintText"
+                 Foreground="#DC2626"
+                 FontSize="12"
+                 IsVisible="False" />
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <TextBlock Text="Ink:" VerticalAlignment="Center" FontSize="12" Opacity="0.8" Margin="0,0,4,0" />
+          <Border x:Name="InkRingBlack" Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="#1473E6">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#111827" Click="OnInkColorClick" Tag="black" ToolTip.Tip="Black Ink" />
+          </Border>
+          <Border x:Name="InkRingBlue" Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="Transparent">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#1D4ED8" Click="OnInkColorClick" Tag="blue" ToolTip.Tip="Blue Ink" />
+          </Border>
+          <Border x:Name="InkRingNavy" Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="Transparent">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#0F172A" Click="OnInkColorClick" Tag="navy" ToolTip.Tip="Dark Navy Ink" />
+          </Border>
+        </StackPanel>
 
-      <Button Grid.Column="1" Content="Cancel" Click="OnCancelClick" Padding="14,6" Margin="0,0,8,0" />
-      <Button Grid.Column="2"
-              Content="Save &amp; Place Signature"
-              Click="OnConfirmClick"
-              Background="#2563EB"
-              Foreground="#FFFFFF"
-              Padding="14,6" />
-    </Grid>
+        <Button Grid.Column="1" Content="Cancel" Click="OnCancelClick" Padding="14,6" Margin="0,0,8,0" />
+        <Button Grid.Column="2"
+                Content="Save &amp; Place Signature"
+                Click="OnConfirmClick"
+                Background="#2563EB"
+                Foreground="#FFFFFF"
+                Padding="14,6" />
+      </Grid>
+    </StackPanel>
 
     <!-- Saved Signatures Strip -->
     <Border DockPanel.Dock="Bottom"
@@ -56,11 +69,7 @@
                   CornerRadius="6"
                   Height="170"
                   ClipToBounds="True">
-            <Canvas x:Name="DrawCanvas"
-                    Background="Transparent"
-                    PointerPressed="OnDrawPointerPressed"
-                    PointerMoved="OnDrawPointerMoved"
-                    PointerReleased="OnDrawPointerReleased" />
+            <controls:SignatureDrawPad x:Name="DrawPad" />
           </Border>
         </StackPanel>
       </TabItem>

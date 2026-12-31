@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -61,6 +62,11 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 
     public event Action<double>? ScrollOffsetRequested;
     public event Action? AnnotationVisualsChanged;
+    public event Action? InlineEditorFocusRequested;
+
+    public string SelectedPdfText { get; private set; } = string.Empty;
+    public PdfAnnotation? InlineEditingAnnotation { get; private set; }
+    private PdfPageViewModel? _inlineEditingPage;
 
     [ObservableProperty] private string _filePath = string.Empty;
     [ObservableProperty] private string _fileName = "Untitled";
@@ -90,6 +96,10 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _activeStrokeWidth = 2.5;
     [ObservableProperty] private double _activeOpacity = 1.0;
     [ObservableProperty] private double _activeFontSize = 14.0;
+    [ObservableProperty] private bool _activeIsBold;
+    [ObservableProperty] private bool _activeIsItalic;
+    [ObservableProperty] private bool _activeIsUnderline;
+    [ObservableProperty] private double _activeStickyNoteSize = 26.0;
     [ObservableProperty] private string _activeStampText = "APPROVED";
 
     [ObservableProperty] private PdfAnnotation? _selectedAnnotation;
@@ -125,6 +135,27 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     public bool CanRedo => History.CanRedo;
     public bool HasSelectedAnnotation => SelectedAnnotation is not null;
     public string ActiveToolLabel => $"Tool: {ActiveTool}";
+    public bool IsSelectTool => ActiveTool == AnnotationTool.Select;
+    public bool IsNoteTool => ActiveTool == AnnotationTool.StickyNote;
+    public bool IsHighlightTool => ActiveTool == AnnotationTool.Highlight;
+    public bool IsInkTool => ActiveTool == AnnotationTool.Ink;
+    public bool IsTextBoxTool => ActiveTool == AnnotationTool.TextBox;
+    public bool IsRectTool => ActiveTool == AnnotationTool.Rectangle;
+    public bool IsStampTool => ActiveTool == AnnotationTool.Stamp;
+    public bool IsRedactionTool => ActiveTool == AnnotationTool.Redaction;
+    public bool IsEraserTool => ActiveTool == AnnotationTool.Eraser;
+    public bool ShowToolOptionsBar => (ActiveTool != AnnotationTool.Select && ActiveTool != AnnotationTool.Eraser) || HasSelectedAnnotation;
+    public bool ShowStrokeOptions => ActiveTool is AnnotationTool.Ink or AnnotationTool.Rectangle or AnnotationTool.Ellipse or AnnotationTool.Line or AnnotationTool.Arrow or AnnotationTool.Underline or AnnotationTool.Strikethrough;
+    public bool ShowTextStyleOptions => ActiveTool == AnnotationTool.TextBox || SelectedAnnotation?.Type == AnnotationTool.TextBox;
+    public bool ShowStickySizeOptions => ActiveTool == AnnotationTool.StickyNote || SelectedAnnotation?.Type == AnnotationTool.StickyNote;
+    public bool ShowStampOptions => ActiveTool == AnnotationTool.Stamp || SelectedAnnotation?.Type == AnnotationTool.Stamp;
+    public bool IsYellowColor => ActiveColor == PdfColor.Yellow;
+    public bool IsRedColor => ActiveColor == PdfColor.Red;
+    public bool IsBlueColor => ActiveColor == PdfColor.Blue;
+    public bool IsGreenColor => ActiveColor == PdfColor.Green;
+    public bool IsOrangeColor => ActiveColor == PdfColor.Orange;
+    public bool IsPurpleColor => ActiveColor == PdfColor.Purple;
+    public bool IsBlackColor => ActiveColor == PdfColor.Black;
     public string CurrentPageDimensionsText =>
         PageCount > 0 && CurrentPage >= 1 && CurrentPage <= Pages.Count
             ? $"{Math.Round(Pages[CurrentPage - 1].PageSize.WidthPoints)} × {Math.Round(Pages[CurrentPage - 1].PageSize.HeightPoints)} pt"
@@ -156,7 +187,297 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     partial void OnFileNameChanged(string value) => OnPropertyChanged(nameof(TabTitle));
     partial void OnHasUnsavedChangesChanged(bool value) => OnPropertyChanged(nameof(TabTitle));
     partial void OnZoomLevelChanged(double value) => OnPropertyChanged(nameof(ZoomPercentageText));
-    partial void OnActiveToolChanged(AnnotationTool value) => OnPropertyChanged(nameof(ActiveToolLabel));
+    partial void OnActiveToolChanged(AnnotationTool value)
+    {
+        OnPropertyChanged(nameof(ActiveToolLabel));
+        OnPropertyChanged(nameof(IsSelectTool));
+        OnPropertyChanged(nameof(IsNoteTool));
+        OnPropertyChanged(nameof(IsHighlightTool));
+        OnPropertyChanged(nameof(IsInkTool));
+        OnPropertyChanged(nameof(IsTextBoxTool));
+        OnPropertyChanged(nameof(IsRectTool));
+        OnPropertyChanged(nameof(IsStampTool));
+        OnPropertyChanged(nameof(IsRedactionTool));
+        OnPropertyChanged(nameof(IsEraserTool));
+        OnPropertyChanged(nameof(ShowToolOptionsBar));
+        OnPropertyChanged(nameof(ShowStrokeOptions));
+        OnPropertyChanged(nameof(ShowTextStyleOptions));
+        OnPropertyChanged(nameof(ShowStickySizeOptions));
+        OnPropertyChanged(nameof(ShowStampOptions));
+    }
+
+    partial void OnActiveColorChanged(PdfColor value)
+    {
+        OnPropertyChanged(nameof(IsYellowColor));
+        OnPropertyChanged(nameof(IsRedColor));
+        OnPropertyChanged(nameof(IsBlueColor));
+        OnPropertyChanged(nameof(IsGreenColor));
+        OnPropertyChanged(nameof(IsOrangeColor));
+        OnPropertyChanged(nameof(IsPurpleColor));
+        OnPropertyChanged(nameof(IsBlackColor));
+    }
+
+    partial void OnActiveIsBoldChanged(bool value)
+    {
+        if (SelectedAnnotation is { Type: AnnotationTool.TextBox } tb)
+        {
+            tb.IsBold = value;
+            HasUnsavedChanges = true;
+            SyncInlineEditorStyle();
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    partial void OnActiveIsItalicChanged(bool value)
+    {
+        if (SelectedAnnotation is { Type: AnnotationTool.TextBox } tb)
+        {
+            tb.IsItalic = value;
+            HasUnsavedChanges = true;
+            SyncInlineEditorStyle();
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    partial void OnActiveIsUnderlineChanged(bool value)
+    {
+        if (SelectedAnnotation is { Type: AnnotationTool.TextBox } tb)
+        {
+            tb.IsUnderline = value;
+            HasUnsavedChanges = true;
+            SyncInlineEditorStyle();
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
+
+    // ── Text Selection (Ctrl+A / Ctrl+C / Text-Hugging Highlight) ─────────────
+
+    public PdfTextSelection QueryTextSelection(PdfPageViewModel page, Point2D startPdf, Point2D endPdf)
+    {
+        if (page.IsBlankPage || page.SourcePageIndex is not { } srcIdx)
+        {
+            return new PdfTextSelection(page.PageIndex, string.Empty, []);
+        }
+
+        return _renderer.GetTextSelection(srcIdx, startPdf, endPdf);
+    }
+
+    public void UpdateTextSelection(PdfPageViewModel page, Point2D startPdf, Point2D endPdf)
+    {
+        ClearTextSelection(notify: false);
+        var sel = QueryTextSelection(page, startPdf, endPdf);
+        if (sel.PdfRects.Count > 0)
+        {
+            page.TextSelectionPdfRects.AddRange(sel.PdfRects);
+            SelectedPdfText = sel.Text;
+        }
+        else
+        {
+            SelectedPdfText = string.Empty;
+        }
+
+        page.NotifyAnnotationsVisualChanged();
+    }
+
+    public async Task SelectAllTextOnCurrentPageAsync()
+    {
+        if (Pages.Count == 0)
+        {
+            return;
+        }
+
+        var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
+        if (page.IsBlankPage || page.SourcePageIndex is not { } srcIdx)
+        {
+            return;
+        }
+
+        var sel = await _renderer.GetAllPageTextAsync(srcIdx);
+        ClearTextSelection(notify: false);
+        if (sel.PdfRects.Count > 0)
+        {
+            page.TextSelectionPdfRects.AddRange(sel.PdfRects);
+            SelectedPdfText = sel.Text;
+            StatusMessage = $"Selected all text on page {page.PageNumber} ({sel.Text.Length} chars) — press Ctrl+C to copy.";
+        }
+        else
+        {
+            StatusMessage = $"No selectable text on page {page.PageNumber}.";
+        }
+
+        page.NotifyAnnotationsVisualChanged();
+    }
+
+    public void ClearTextSelection(bool notify = true)
+    {
+        SelectedPdfText = string.Empty;
+        foreach (var p in Pages)
+        {
+            if (p.TextSelectionPdfRects.Count > 0)
+            {
+                p.TextSelectionPdfRects.Clear();
+                if (notify)
+                {
+                    p.NotifyAnnotationsVisualChanged();
+                }
+            }
+        }
+    }
+
+    // ── Inline Live Editors for TextBox & StickyNote ──────────────────────────
+
+    public void BeginInlineEdit(PdfAnnotation annotation, PdfPageViewModel page)
+    {
+        EndInlineEdit();
+
+        InlineEditingAnnotation = annotation;
+        _inlineEditingPage = page;
+        SelectAnnotation(annotation, page);
+
+        var canvasRect = _coordinateMapper.PdfRectToCanvas(annotation.PdfBounds, page.PageSize, ZoomLevel);
+        if (annotation.Type == AnnotationTool.TextBox)
+        {
+            page.InlineEditorX = Math.Max(0, canvasRect.X);
+            page.InlineEditorY = Math.Max(0, canvasRect.Y);
+            page.InlineEditorWidth = Math.Max(180, canvasRect.Width);
+            page.InlineEditorHeight = Math.Max(34, canvasRect.Height);
+            page.HasInlineTextBoxEditor = true;
+            page.HasInlineStickyNoteEditor = false;
+        }
+        else if (annotation.Type == AnnotationTool.StickyNote)
+        {
+            page.InlineEditorX = Math.Clamp(canvasRect.Right + 8, 8, Math.Max(8, page.DisplayWidth - 236));
+            page.InlineEditorY = Math.Clamp(canvasRect.Top, 8, Math.Max(8, page.DisplayHeight - 190));
+            page.HasInlineStickyNoteEditor = true;
+            page.HasInlineTextBoxEditor = false;
+        }
+
+        SyncInlineEditorStyle();
+        page.NotifyAnnotationsVisualChanged();
+        InlineEditorFocusRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    public void EndInlineEdit()
+    {
+        if (_inlineEditingPage is not null && InlineEditingAnnotation is not null)
+        {
+            var page = _inlineEditingPage;
+            var annot = InlineEditingAnnotation;
+
+            // Remove empty newly-created text boxes if user clicked outside without typing
+            if (annot.Type == AnnotationTool.TextBox && string.IsNullOrWhiteSpace(annot.Text))
+            {
+                page.Annotations.Remove(annot);
+                if (ReferenceEquals(SelectedAnnotation, annot))
+                {
+                    SelectAnnotation(null, null);
+                }
+
+                RebuildAnnotationList();
+            }
+
+            page.HasInlineTextBoxEditor = false;
+            page.HasInlineStickyNoteEditor = false;
+            page.NotifyAnnotationsVisualChanged();
+        }
+
+        InlineEditingAnnotation = null;
+        _inlineEditingPage = null;
+        AnnotationVisualsChanged?.Invoke();
+    }
+
+    public void ShowStickyHoverPreview(PdfPageViewModel page, PdfAnnotation note)
+    {
+        if (InlineEditingAnnotation?.Id == note.Id)
+        {
+            HideStickyHoverPreview(page);
+            return;
+        }
+
+        var canvasRect = _coordinateMapper.PdfRectToCanvas(note.PdfBounds, page.PageSize, ZoomLevel);
+        page.StickyHoverX = Math.Clamp(canvasRect.Right + 8, 8, Math.Max(8, page.DisplayWidth - 220));
+        page.StickyHoverY = Math.Clamp(canvasRect.Top, 8, Math.Max(8, page.DisplayHeight - 90));
+        page.StickyHoverText = string.IsNullOrWhiteSpace(note.Text)
+            ? "Empty note — click to write"
+            : note.Text;
+        page.HasStickyHoverPreview = true;
+    }
+
+    public void HideStickyHoverPreview(PdfPageViewModel page)
+    {
+        if (page.HasStickyHoverPreview)
+        {
+            page.HasStickyHoverPreview = false;
+        }
+    }
+
+    private void SyncInlineEditorStyle()
+    {
+        if (_inlineEditingPage is null || InlineEditingAnnotation is null)
+        {
+            return;
+        }
+
+        var a = InlineEditingAnnotation;
+        var scale = CoordinateMapper.GetScaleFactor(ZoomLevel);
+        _inlineEditingPage.InlineTextForeground = new SolidColorBrush(Color.FromRgb(a.Color.R, a.Color.G, a.Color.B));
+        // Soft, eye-pleasing pastel tint for the sticky note card header/background
+        var softR = (byte)Math.Min(255, (int)(a.Color.R * 0.22 + 255 * 0.78));
+        var softG = (byte)Math.Min(255, (int)(a.Color.G * 0.22 + 255 * 0.78));
+        var softB = (byte)Math.Min(255, (int)(a.Color.B * 0.22 + 255 * 0.78));
+        _inlineEditingPage.InlineStickyBackground = new SolidColorBrush(Color.FromRgb(softR, softG, softB));
+        _inlineEditingPage.InlineTextFontSize = Math.Clamp(a.FontSize * scale, 10, 72);
+        _inlineEditingPage.InlineTextFontWeight = a.IsBold ? FontWeight.Bold : FontWeight.Normal;
+        _inlineEditingPage.InlineTextFontStyle = a.IsItalic ? FontStyle.Italic : FontStyle.Normal;
+        _inlineEditingPage.InlineTextDecorations = a.IsUnderline ? TextDecorations.Underline : null;
+    }
+
+    [RelayCommand]
+    private void ToggleBold() => ActiveIsBold = !ActiveIsBold;
+
+    [RelayCommand]
+    private void ToggleItalic() => ActiveIsItalic = !ActiveIsItalic;
+
+    [RelayCommand]
+    private void ToggleUnderline() => ActiveIsUnderline = !ActiveIsUnderline;
+
+    [RelayCommand]
+    private void SetStrokeWidthPreset(string widthText)
+    {
+        if (double.TryParse(widthText, System.Globalization.CultureInfo.InvariantCulture, out var w))
+        {
+            ActiveStrokeWidth = w;
+        }
+    }
+
+    [RelayCommand]
+    private void SetFontSizePreset(string sizeText)
+    {
+        if (double.TryParse(sizeText, System.Globalization.CultureInfo.InvariantCulture, out var fs))
+        {
+            ActiveFontSize = fs;
+        }
+    }
+
+    [RelayCommand]
+    private void SetStickyNoteSize(string preset)
+    {
+        var size = preset.ToUpperInvariant() switch
+        {
+            "S" => 20.0,
+            "L" => 38.0,
+            _ => 28.0
+        };
+
+        ActiveStickyNoteSize = size;
+        if (SelectedAnnotation is { Type: AnnotationTool.StickyNote } note)
+        {
+            note.PdfBounds = new Rect2D(note.PdfBounds.X, note.PdfBounds.Y, size, size);
+            HasUnsavedChanges = true;
+            SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
+        }
+    }
 
     partial void OnSelectedEditableObjectChanged(EditableObjectViewModel? value)
     {
@@ -471,6 +792,10 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
     partial void OnSelectedAnnotationChanged(PdfAnnotation? value)
     {
         OnPropertyChanged(nameof(HasSelectedAnnotation));
+        OnPropertyChanged(nameof(ShowToolOptionsBar));
+        OnPropertyChanged(nameof(ShowTextStyleOptions));
+        OnPropertyChanged(nameof(ShowStickySizeOptions));
+        OnPropertyChanged(nameof(ShowStampOptions));
         _selectedAnnotationText = value?.Text ?? string.Empty;
         OnPropertyChanged(nameof(SelectedAnnotationText));
         AnnotationVisualsChanged?.Invoke();
@@ -513,6 +838,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         {
             SelectedAnnotation.FontSize = value;
             HasUnsavedChanges = true;
+            SyncInlineEditorStyle();
             SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
         }
     }
@@ -632,7 +958,8 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
 
         StatusMessage = tool switch
         {
-            AnnotationTool.Select => "Select tool active — click an annotation to select or drag it.",
+            AnnotationTool.Select => "Select tool active — drag text to copy (Ctrl+C), or click an annotation.",
+            AnnotationTool.Eraser => "Eraser active — click or drag over any drawing, highlight, note, or shape to erase it.",
             AnnotationTool.Redaction => "Redaction tool active — drag over sensitive content, then Save to permanently strip underlying data.",
             _ => $"{tool} tool active — click or drag on any page to annotate."
         };
@@ -657,6 +984,7 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         {
             SelectedAnnotation.Color = color;
             HasUnsavedChanges = true;
+            SyncInlineEditorStyle();
             SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
         }
     }
@@ -670,14 +998,27 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         }
 
         ActiveStampText = stampText.ToUpperInvariant();
+        ActiveColor = ActiveStampText switch
+        {
+            "APPROVED" => PdfColor.Green,
+            "CONFIDENTIAL" or "REJECTED" => PdfColor.Red,
+            "DRAFT" => PdfColor.Blue,
+            "REVIEWED" => PdfColor.Purple,
+            "FINAL" => PdfColor.Black,
+            _ => ActiveColor
+        };
+
         if (SelectedAnnotation is { Type: AnnotationTool.Stamp })
         {
             SelectedAnnotation.Text = ActiveStampText;
+            SelectedAnnotation.Color = ActiveColor;
             SelectedAnnotationText = ActiveStampText;
             HasUnsavedChanges = true;
             SelectedAnnotationPage?.NotifyAnnotationsVisualChanged();
             RebuildAnnotationList();
         }
+
+        StatusMessage = $"Stamp set to '{ActiveStampText}' — click anywhere on the PDF to stamp.";
     }
 
     public void SelectAnnotation(PdfAnnotation? annotation, PdfPageViewModel? page)
@@ -691,6 +1032,9 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             ActiveStrokeWidth = annotation.StrokeWidth;
             ActiveOpacity = annotation.Opacity;
             ActiveFontSize = annotation.FontSize;
+            ActiveIsBold = annotation.IsBold;
+            ActiveIsItalic = annotation.IsItalic;
+            ActiveIsUnderline = annotation.IsUnderline;
         }
     }
 
@@ -761,15 +1105,35 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var page = SelectedAnnotationPage;
-        var target = SelectedAnnotation;
+        DeleteAnnotationWithUndo(SelectedAnnotationPage, SelectedAnnotation);
+    }
+
+    public void DeleteAnnotationWithUndo(PdfPageViewModel page, PdfAnnotation target)
+    {
+        if (!page.Annotations.Contains(target))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(InlineEditingAnnotation, target))
+        {
+            page.HasInlineTextBoxEditor = false;
+            page.HasInlineStickyNoteEditor = false;
+            InlineEditingAnnotation = null;
+            _inlineEditingPage = null;
+        }
 
         History.Execute(new DelegateCommandAction(
             $"Delete {target.Type}",
             execute: () =>
             {
                 page.Annotations.Remove(target);
-                SelectAnnotation(null, null);
+                if (ReferenceEquals(SelectedAnnotation, target))
+                {
+                    SelectAnnotation(null, null);
+                }
+
+                page.HasStickyHoverPreview = false;
                 HasUnsavedChanges = true;
                 page.NotifyAnnotationsVisualChanged();
                 RebuildAnnotationList();
@@ -782,7 +1146,6 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
                     page.Annotations.Add(target);
                 }
 
-                SelectAnnotation(target, page);
                 HasUnsavedChanges = true;
                 page.NotifyAnnotationsVisualChanged();
                 RebuildAnnotationList();
@@ -828,11 +1191,23 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         }
 
         var page = Pages[Math.Clamp(CurrentPage - 1, 0, Pages.Count - 1)];
-        const double targetWidthPt = 160.0;
+        const double targetWidthPt = 170.0;
         var aspect = pxH / Math.Max(1.0, (double)pxW);
-        var targetHeightPt = Math.Clamp(targetWidthPt * aspect, 28.0, 120.0);
-        var x = Math.Max(36, (page.PageSize.WidthPoints - targetWidthPt) / 2.0);
-        var y = Math.Max(48, page.PageSize.HeightPoints * 0.25);
+        var targetHeightPt = Math.Clamp(targetWidthPt * aspect, 36.0, 120.0);
+
+        // Place right in the currently visible center of this page so the user sees it immediately!
+        var pageTopOffset = ComputePageOffsetY(page.PageIndex);
+        var visibleCenterYCanvas = Math.Clamp(
+            (_lastScrollOffsetY - pageTopOffset) + (_lastViewportHeight * 0.42),
+            40.0,
+            Math.Max(40.0, page.DisplayHeight - 40.0));
+        var centerPdf = _coordinateMapper.CanvasToPdf(
+            new Point2D(page.DisplayWidth * 0.5, visibleCenterYCanvas),
+            page.PageSize,
+            ZoomLevel);
+
+        var x = Math.Clamp(centerPdf.X - targetWidthPt / 2.0, 24, Math.Max(24, page.PageSize.WidthPoints - targetWidthPt - 24));
+        var y = Math.Clamp(centerPdf.Y - targetHeightPt / 2.0, 24, Math.Max(24, page.PageSize.HeightPoints - targetHeightPt - 24));
 
         var sigAnnot = new PdfAnnotation
         {
@@ -847,7 +1222,9 @@ public sealed partial class DocumentViewModel : ViewModelBase, IDisposable
         AddAnnotationWithUndo(page, sigAnnot);
         SelectAnnotation(sigAnnot, page);
         ActiveTool = AnnotationTool.Select;
-        StatusMessage = $"Placed signature '{displayName}' — drag to position on page {page.PageNumber}.";
+        page.NotifyAnnotationsVisualChanged();
+        AnnotationVisualsChanged?.Invoke();
+        StatusMessage = $"Placed signature '{displayName}' on page {page.PageNumber} — drag to reposition.";
     }
 
     [RelayCommand]

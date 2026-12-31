@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PDFDesk.Core.Interfaces;
 using PDFDesk.Core.Models;
 using PDFDesk.Desktop.ViewModels;
@@ -266,6 +267,7 @@ public partial class MainWindow : Window
         {
             _subscribedDocument.ScrollOffsetRequested -= OnDocumentScrollOffsetRequested;
             _subscribedDocument.PropertyChanged -= OnSubscribedDocumentPropertyChanged;
+            _subscribedDocument.InlineEditorFocusRequested -= OnInlineEditorFocusRequested;
         }
 
         _subscribedDocument = doc;
@@ -274,8 +276,25 @@ public partial class MainWindow : Window
         {
             _subscribedDocument.ScrollOffsetRequested += OnDocumentScrollOffsetRequested;
             _subscribedDocument.PropertyChanged += OnSubscribedDocumentPropertyChanged;
+            _subscribedDocument.InlineEditorFocusRequested += OnInlineEditorFocusRequested;
             PushViewportMetrics();
         }
+    }
+
+    private void OnInlineEditorFocusRequested()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var editor = this.GetVisualDescendants()
+                .OfType<TextBox>()
+                .FirstOrDefault(tb => tb.Tag as string == "InlineEditor" && tb.IsEffectivelyVisible);
+
+            if (editor is not null)
+            {
+                editor.Focus();
+                editor.CaretIndex = editor.Text?.Length ?? 0;
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnSubscribedDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -303,6 +322,30 @@ public partial class MainWindow : Window
     // ── File, Save, Merge, Split, Export Pickers ──────────────────────────────
 
     private async void OnOpenFileClick(object? sender, RoutedEventArgs e) => await OpenPdfPickerAsync();
+
+    private void OnMenuToggleClick(object? sender, RoutedEventArgs e) =>
+        ViewModel?.ToggleAllToolsCommand.Execute(null);
+
+    private async void OnAllToolsEditPdfClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.ActiveDocument is { } doc)
+        {
+            ViewModel.SelectRibbonTabCommand.Execute("Edit");
+            if (!doc.IsEditContentMode)
+            {
+                await doc.ToggleEditContentModeCommand.ExecuteAsync(null);
+            }
+        }
+    }
+
+    private void OnAllToolsOrganizePagesClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not null)
+        {
+            ViewModel.SelectRibbonTabCommand.Execute("Pages");
+            ViewModel.ToggleRightPanelCommand.Execute("Thumbnails");
+        }
+    }
 
     private async void OnSaveAsClick(object? sender, RoutedEventArgs e) => await SaveAsPickerAsync();
 
@@ -461,7 +504,7 @@ public partial class MainWindow : Window
             try
             {
                 doc.InsertImageOnCurrentPage(path);
-                ViewModel.IsRightInspectorOpen = true;
+                ViewModel.OpenInspectorPanel();
                 ViewModel.StatusMessage = doc.StatusMessage;
             }
             catch (Exception ex)
@@ -473,17 +516,30 @@ public partial class MainWindow : Window
 
     private async void OnSignDocumentClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel?.ActiveDocument is not { } doc)
+        if (ViewModel is null)
         {
             return;
         }
 
-        var modal = new SignatureModalWindow();
-        var result = await modal.ShowDialog<SignatureModalResult?>(this);
-        if (result is not null)
+        if (ViewModel.ActiveDocument is not { } doc)
         {
-            doc.PlaceSignatureOnCurrentPage(result.BgraPixels, result.Width, result.Height, result.DisplayName);
-            ViewModel.StatusMessage = doc.StatusMessage;
+            ViewModel.StatusMessage = "Open a PDF document first to sign it.";
+            return;
+        }
+
+        try
+        {
+            var modal = new SignatureModalWindow();
+            var result = await modal.ShowDialog<SignatureModalResult?>(this);
+            if (result is not null)
+            {
+                doc.PlaceSignatureOnCurrentPage(result.BgraPixels, result.Width, result.Height, result.DisplayName);
+                ViewModel.StatusMessage = doc.StatusMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ErrorMessage = $"E-Sign error: {ex.Message}";
         }
     }
 
@@ -492,7 +548,7 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: AnnotationListItem item } && ViewModel?.ActiveDocument is { } doc)
         {
             doc.SelectAnnotation(item.Annotation, item.Page);
-            ViewModel.IsRightInspectorOpen = true;
+            ViewModel.OpenInspectorPanel();
             await doc.JumpToPageAsync(item.Page.PageIndex);
         }
     }
@@ -502,7 +558,7 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: EditableObjectViewModel obj } && ViewModel?.ActiveDocument is { } doc)
         {
             doc.SelectEditableObject(obj);
-            ViewModel.IsRightInspectorOpen = true;
+            ViewModel.OpenInspectorPanel();
         }
     }
 
@@ -845,6 +901,19 @@ public partial class MainWindow : Window
                 case Key.F when doc is not null:
                     e.Handled = true;
                     OpenAndFocusSearch();
+                    return;
+                case Key.A when doc is not null && e.Source is not TextBox:
+                    e.Handled = true;
+                    await doc.SelectAllTextOnCurrentPageAsync();
+                    ViewModel.StatusMessage = doc.StatusMessage;
+                    return;
+                case Key.C when doc is not null && e.Source is not TextBox && !string.IsNullOrEmpty(doc.SelectedPdfText):
+                    e.Handled = true;
+                    if (Clipboard is not null)
+                    {
+                        await Clipboard.SetTextAsync(doc.SelectedPdfText);
+                        ViewModel.StatusMessage = $"Copied {doc.SelectedPdfText.Length} characters to clipboard.";
+                    }
                     return;
                 case Key.Z when doc is not null && e.Source is not TextBox:
                     e.Handled = true;

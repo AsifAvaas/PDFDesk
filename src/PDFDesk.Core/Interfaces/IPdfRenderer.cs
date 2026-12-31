@@ -60,6 +60,16 @@ public interface IPdfRenderer : IDisposable
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Selects PDF text between two PDF-space points on the given 0-based page index.
+    /// </summary>
+    PdfTextSelection GetTextSelection(int pageIndex, Services.Point2D startPdf, Services.Point2D endPdf);
+
+    /// <summary>
+    /// Selects all text and line rectangles on the given 0-based page index (for Ctrl+A).
+    /// </summary>
+    Task<PdfTextSelection> GetAllPageTextAsync(int pageIndex, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Closes the currently open document, if any.
     /// </summary>
     void CloseDocument();

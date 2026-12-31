@@ -7,504 +7,586 @@
         x:Class="PDFDesk.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding WindowTitle}"
-        Width="1360"
+        Width="1380"
         Height="860"
         MinWidth="960"
-        MinHeight="560"
+        MinHeight="580"
         WindowStartupLocation="CenterScreen">
 
+  <Window.Styles>
+    <Style Selector="Button.toolRow">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.toolRow:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#F3F4F6" />
+    </Style>
+
+    <Style Selector="Button.navTab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="10,9" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.navTab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#F3F4F6" />
+    </Style>
+
+    <Style Selector="Button.iconBtn">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.iconBtn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#EFEFEF" />
+    </Style>
+  </Window.Styles>
+
   <DockPanel>
-    <!-- 1. Top Ribbon Header & Contextual Toolbar -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- 1. TOP CHROME: DOCUMENT TAB BAR + SECONDARY NAV BAR + CONTEXT SUB-BAR   -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
     <StackPanel DockPanel.Dock="Top">
-      <!-- Ribbon Tabs Row -->
-      <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+
+      <!-- Row 1: Top Document Tab Strip (Acrobat-style #F3F3F3 chrome) -->
+      <Border Background="#F3F3F3"
+              BorderBrush="#E2E2E2"
               BorderThickness="0,0,0,1"
-              Padding="12,6">
+              Padding="8,5,10,0">
         <Grid ColumnDefinitions="Auto,*,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-            <TextBlock Text="PDFDesk"
-                       FontSize="15"
-                       FontWeight="Bold"
-                       VerticalAlignment="Center"
-                       Margin="0,0,14,0" />
-            <Button Content="Home" Command="{Binding SelectRibbonTabCommand}" CommandParameter="Home" Padding="10,4" />
-            <Button Content="Pages" Command="{Binding SelectRibbonTabCommand}" CommandParameter="Pages" Padding="10,4" />
-            <Button Content="Annotate" Command="{Binding SelectRibbonTabCommand}" CommandParameter="Annotate" Padding="10,4" />
-            <Button Content="Edit" Command="{Binding SelectRibbonTabCommand}" CommandParameter="Edit" Padding="10,4" />
-            <Button Content="Protect" Command="{Binding SelectRibbonTabCommand}" CommandParameter="Protect" Padding="10,4" />
+          <!-- Left: Menu & Home -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,5">
+            <Button Click="OnMenuToggleClick"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Padding="8,4"
+                    CornerRadius="5"
+                    ToolTip.Tip="Toggle All tools panel">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Path Data="M3,6 H21 M3,12 H21 M3,18 H21" Stroke="#2C2C2C" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
+                <TextBlock Text="Menu" FontSize="12" FontWeight="Medium" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Command="{Binding ToggleAllToolsCommand}"
+                    Classes="iconBtn"
+                    Width="28" Height="28"
+                    ToolTip.Tip="PDFDesk Workspace">
+              <Path Data="M3,10 L12,3 L21,10 V20 H15 V14 H9 V20 H3 Z" Stroke="#2C2C2C" StrokeThickness="1.6" Fill="Transparent" Width="14" Height="14" Stretch="Uniform" />
+            </Button>
           </StackPanel>
 
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Content="Sidebar"
-                    Command="{Binding ToggleLeftSidebarCommand}"
-                    Padding="8,4"
-                    ToolTip.Tip="Toggle Left Sidebar (Thumbnails &amp; Outline)" />
-            <Button Content="Inspector"
-                    Command="{Binding ToggleRightInspectorCommand}"
-                    Padding="8,4"
-                    ToolTip.Tip="Toggle Right Inspector Panel" />
-            <ToggleButton Content="Invert Pages"
+          <!-- Center: Open Document Tabs + "+ Open" button -->
+          <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
+              <ItemsControl ItemsSource="{Binding OpenDocuments}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DocumentViewModel">
+                    <Border Background="#FFFFFF"
+                            BorderBrush="#DCDCDC"
+                            BorderThickness="1,1,1,0"
+                            CornerRadius="6,6,0,0"
+                            Padding="10,5,6,5"
+                            MinWidth="130"
+                            MaxWidth="240">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Path Grid.Column="0"
+                              Data="M6,2 H14 L20,8 V22 H6 Z M14,2 V8 H20"
+                              Stroke="#D93831"
+                              StrokeThickness="1.6"
+                              Width="13" Height="13"
+                              Stretch="Uniform"
+                              Margin="0,0,7,0"
+                              VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Content="{Binding TabTitle}"
+                                Click="OnDocumentTabClick"
+                                Tag="{Binding}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                FontSize="12"
+                                Foreground="#2C2C2C"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left" />
+                        <Button Grid.Column="2"
+                                Content="×"
+                                Click="OnCloseDocumentTabClick"
+                                Tag="{Binding}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="5,0,2,0"
+                                FontSize="13"
+                                Foreground="#6B7280"
+                                ToolTip.Tip="Close Tab (Ctrl+W)" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <Button Click="OnOpenFileClick"
+                      Background="#FFFFFF"
+                      BorderBrush="#D4D4D4"
+                      BorderThickness="1"
+                      CornerRadius="5"
+                      Padding="9,4"
+                      Margin="4,0,0,5"
+                      ToolTip.Tip="Open one or more PDF files (Ctrl+O)">
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="+" FontSize="13" FontWeight="SemiBold" Foreground="#2C2C2C" />
+                  <TextBlock Text="Open" FontSize="12" Foreground="#2C2C2C" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Right: Engine badge & Theme / Invert toggles -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,0,5">
+            <TextBlock Text="{Binding EngineStatus}"
+                       FontSize="11"
+                       Foreground="#059669"
+                       VerticalAlignment="Center"
+                       Margin="0,0,6,0" />
+            <ToggleButton Content="Invert"
                           IsChecked="{Binding InvertPageColors, Mode=OneWay}"
                           Command="{Binding ToggleInvertPageColorsCommand}"
-                          Padding="8,4"
-                          ToolTip.Tip="Invert page colors for comfortable dark reading" />
+                          FontSize="11"
+                          Padding="8,3"
+                          CornerRadius="4"
+                          ToolTip.Tip="Invert page colors for dark reading" />
             <Button Content="{Binding ThemeToggleLabel}"
                     Command="{Binding ToggleThemeCommand}"
-                    Padding="8,4"
-                    ToolTip.Tip="Switch between Dark and Light UI themes" />
+                    FontSize="11"
+                    Padding="8,3"
+                    CornerRadius="4"
+                    ToolTip.Tip="Toggle Light / Dark UI theme" />
           </StackPanel>
         </Grid>
       </Border>
 
-      <!-- Contextual Ribbon Bar -->
-      <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+      <!-- Row 2: Clean White Secondary Action Bar (All tools | Edit | Pages | Annotate | E-Sign | Protect) -->
+      <Border Background="#FFFFFF"
+              BorderBrush="#E5E5E5"
               BorderThickness="0,0,0,1"
-              Padding="12,6">
+              Padding="12,0">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <!-- Left: Primary Nav Links -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button Content="All tools"
+                    Classes="navTab"
+                    FontWeight="SemiBold"
+                    Foreground="#1F2937"
+                    Command="{Binding SelectRibbonTabCommand}"
+                    CommandParameter="AllTools" />
+            <Button Content="Edit"
+                    Classes="navTab"
+                    Foreground="#374151"
+                    Command="{Binding SelectRibbonTabCommand}"
+                    CommandParameter="Edit" />
+            <Button Content="Pages"
+                    Classes="navTab"
+                    Foreground="#374151"
+                    Command="{Binding SelectRibbonTabCommand}"
+                    CommandParameter="Pages" />
+            <Button Content="Annotate"
+                    Classes="navTab"
+                    Foreground="#374151"
+                    Command="{Binding SelectRibbonTabCommand}"
+                    CommandParameter="Annotate" />
+            <Button Content="E-Sign"
+                    Classes="navTab"
+                    Foreground="#374151"
+                    Click="OnSignDocumentClick" />
+            <Button Content="Protect"
+                    Classes="navTab"
+                    Foreground="#374151"
+                    Command="{Binding SelectRibbonTabCommand}"
+                    CommandParameter="Protect" />
+          </StackPanel>
+
+          <!-- Right: Search Trigger + Quick Icons + Sleek Black Save As Pill -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <!-- Find trigger -->
+            <Button Click="OnOpenSearchClick"
+                    IsEnabled="{Binding HasActiveDocument}"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Padding="8,5"
+                    CornerRadius="6"
+                    ToolTip.Tip="Find text in document (Ctrl+F)">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="Find text, tools..." FontSize="12" Foreground="#6B7280" VerticalAlignment="Center" />
+                <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21"
+                      Stroke="#374151" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform" />
+              </StackPanel>
+            </Button>
+
+            <!-- Undo / Redo -->
+            <Button Classes="iconBtn"
+                    Command="{Binding ActiveDocument.UndoCommand}"
+                    IsEnabled="{Binding ActiveDocument.CanUndo, FallbackValue=False}"
+                    ToolTip.Tip="Undo (Ctrl+Z)">
+              <Path Data="M9,14 L4,9 L9,4 M4,9 H15 A5,5 0 0,1 15,19 H12"
+                    Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+            </Button>
+            <Button Classes="iconBtn"
+                    Command="{Binding ActiveDocument.RedoCommand}"
+                    IsEnabled="{Binding ActiveDocument.CanRedo, FallbackValue=False}"
+                    ToolTip.Tip="Redo (Ctrl+Y)">
+              <Path Data="M15,14 L20,9 L15,4 M20,9 H9 A5,5 0 0,0 9,19 H12"
+                    Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+            </Button>
+
+            <!-- Save Icon -->
+            <Button Classes="iconBtn"
+                    Command="{Binding SaveActiveDocumentCommand}"
+                    IsEnabled="{Binding HasActiveDocument}"
+                    ToolTip.Tip="Save (Ctrl+S)">
+              <Path Data="M4,4 H16 L20,8 V20 H4 Z M8,4 V10 H15 V4 M8,20 V14 H16 V20"
+                    Stroke="#374151" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+            </Button>
+
+            <!-- Print Icon -->
+            <Button Classes="iconBtn"
+                    Command="{Binding PrintActiveDocumentCommand}"
+                    IsEnabled="{Binding HasActiveDocument}"
+                    ToolTip.Tip="Print (Ctrl+P)">
+              <Path Data="M6,9 V3 H18 V9 M6,18 H4 A2,2 0 0,1 2,16 V11 A2,2 0 0,1 4,9 H20 A2,2 0 0,1 22,11 V16 A2,2 0 0,1 20,18 H18 M6,14 H18 V21 H6 Z"
+                    Stroke="#374151" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+            </Button>
+
+            <!-- Sleek Black Rounded Pill Button (like Share pill in reference) -->
+            <Button Content="Save As"
+                    Click="OnSaveAsClick"
+                    IsEnabled="{Binding HasActiveDocument}"
+                    Background="#1F1F1F"
+                    Foreground="#FFFFFF"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Padding="14,6"
+                    CornerRadius="16"
+                    Margin="6,0,0,0"
+                    ToolTip.Tip="Save a watermark-free copy (Ctrl+Shift+S)" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Row 3: Contextual Sub-Bar (only visible when Edit, Pages, Annotate, or Protect tab is selected) -->
+      <Border Background="#FAFAFA"
+              BorderBrush="#E5E5E5"
+              BorderThickness="0,0,0,1"
+              Padding="14,6"
+              IsVisible="{Binding ShowContextSubBar}">
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
           <Grid>
-            <!-- HOME RIBBON -->
-            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsHomeRibbon}">
-              <Button Content="Open PDF"
-                      Click="OnOpenFileClick"
-                      Background="#2563EB"
-                      Foreground="#FFFFFF"
-                      Padding="12,5"
-                      CornerRadius="5"
-                      ToolTip.Tip="Open one or more PDF files (Ctrl+O)" />
-
-              <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasActiveDocument}">
-                <Button Content="Save"
-                        Command="{Binding SaveActiveDocumentCommand}"
-                        Padding="10,5"
-                        ToolTip.Tip="Save changes (Ctrl+S)" />
-                <Button Content="Save As"
-                        Click="OnSaveAsClick"
-                        Padding="10,5"
-                        ToolTip.Tip="Save a watermark-free copy (Ctrl+Shift+S)" />
-                <Button Content="Print"
-                        Command="{Binding PrintActiveDocumentCommand}"
-                        Padding="10,5"
-                        ToolTip.Tip="Print document (Ctrl+P)" />
-                <Button Content="Sign..."
-                        Click="OnSignDocumentClick"
-                        Padding="10,5"
-                        ToolTip.Tip="Create, manage, and place handwritten or typed e-signatures" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="◀"
-                        Command="{Binding ActiveDocument.PreviousPageCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Previous Page (PageUp)" />
-                <Button Content="▶"
-                        Command="{Binding ActiveDocument.NextPageCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Next Page (PageDown)" />
-                <Button Content="Find"
-                        Click="OnOpenSearchClick"
-                        Padding="10,5"
-                        ToolTip.Tip="Full-text search (Ctrl+F)" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Continuous"
-                        Command="{Binding SetContinuousModeCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Continuous vertical scroll" />
-                <Button Content="Single"
-                        Command="{Binding SetSinglePageModeCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Single-page view" />
-                <Button Content="Two-Page"
-                        Command="{Binding SetTwoPageModeCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Two-page spread view" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="−"
-                        Command="{Binding ActiveDocument.ZoomOutCommand}"
-                        Width="30"
-                        HorizontalContentAlignment="Center"
-                        ToolTip.Tip="Zoom Out (Ctrl+-)" />
-                <Button Content="{Binding ActiveDocument.ZoomPercentageText}"
-                        Command="{Binding ActiveDocument.ResetZoomCommand}"
-                        MinWidth="58"
-                        HorizontalContentAlignment="Center"
-                        ToolTip.Tip="Reset Zoom to 100% (Ctrl+0)" />
-                <Button Content="+"
-                        Command="{Binding ActiveDocument.ZoomInCommand}"
-                        Width="30"
-                        HorizontalContentAlignment="Center"
-                        ToolTip.Tip="Zoom In (Ctrl++)" />
-                <Button Content="Fit Width"
-                        Command="{Binding ActiveDocument.FitToWidthCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Fit page width to viewport" />
-                <Button Content="Fit Page"
-                        Command="{Binding ActiveDocument.FitToPageCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Fit entire page inside viewport" />
-              </StackPanel>
-            </StackPanel>
-
-            <!-- PAGES ORGANIZER RIBBON (Phase 4) -->
-            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsPagesRibbon}">
-              <Button Content="Merge PDFs..."
-                      Click="OnMergePdfsClick"
-                      Background="#2563EB"
-                      Foreground="#FFFFFF"
-                      Padding="10,5"
-                      CornerRadius="5"
-                      ToolTip.Tip="Combine 2 or more PDF files into a single PDF" />
-
-              <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasActiveDocument}">
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Rotate 90° CW"
-                        Command="{Binding ActiveDocument.RotateCurrentPageCwCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Rotate current page 90° clockwise" />
-                <Button Content="Rotate 90° CCW"
-                        Command="{Binding ActiveDocument.RotateCurrentPageCcwCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Rotate current page 90° counter-clockwise" />
-                <Button Content="180°"
-                        Command="{Binding ActiveDocument.RotateCurrentPage180Command}"
-                        Padding="8,5"
-                        ToolTip.Tip="Rotate current page 180°" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Move Up"
-                        Command="{Binding ActiveDocument.MoveCurrentPageUpCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Move current page earlier (or drag thumbnails in sidebar)" />
-                <Button Content="Move Down"
-                        Command="{Binding ActiveDocument.MoveCurrentPageDownCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Move current page later (or drag thumbnails in sidebar)" />
-                <Button Content="+ Blank Page"
-                        Command="{Binding ActiveDocument.InsertBlankPageAfterCurrentCommand}"
-                        Padding="8,5"
-                        ToolTip.Tip="Insert a blank page after the current page" />
-                <Button Content="Delete Page"
-                        Command="{Binding ActiveDocument.DeleteCurrentPageCommand}"
-                        IsEnabled="{Binding ActiveDocument.CanDeleteCurrentPage}"
-                        Padding="8,5"
-                        ToolTip.Tip="Delete the current page" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <TextBox Width="96"
-                         Watermark="e.g. 1-3, 5"
-                         Text="{Binding ActiveDocument.SplitRangeText, Mode=TwoWay}"
-                         VerticalAlignment="Center"
-                         ToolTip.Tip="1-based page range to extract (e.g. 1-3, 5)" />
-                <Button Content="Extract Range..."
-                        Click="OnExtractPagesClick"
-                        Padding="8,5"
-                        ToolTip.Tip="Split/extract the specified page range into a new PDF" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Export PNG"
-                        Click="OnExportCurrentPngClick"
-                        Padding="8,5"
-                        ToolTip.Tip="Export current page as a PNG image (150 DPI)" />
-                <Button Content="Export JPG"
-                        Click="OnExportCurrentJpgClick"
-                        Padding="8,5"
-                        ToolTip.Tip="Export current page as a JPEG image (150 DPI)" />
-                <Button Content="Export All PNG..."
-                        Click="OnExportAllPngClick"
-                        Padding="8,5"
-                        ToolTip.Tip="Export every page as PNG images into a folder" />
-              </StackPanel>
-            </StackPanel>
-
-            <!-- ANNOTATE RIBBON (Phase 5) -->
-            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsAnnotateRibbon}">
-              <TextBlock Text="Open a PDF to use annotation and markup tools."
-                         IsVisible="{Binding !HasActiveDocument}"
-                         VerticalAlignment="Center"
-                         Opacity="0.7"
-                         FontSize="12" />
-
-              <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasActiveDocument}">
-                <Button Content="Undo"
-                        Command="{Binding ActiveDocument.UndoCommand}"
-                        IsEnabled="{Binding ActiveDocument.CanUndo}"
-                        Padding="8,5"
-                        ToolTip.Tip="Undo (Ctrl+Z)" />
-                <Button Content="Redo"
-                        Command="{Binding ActiveDocument.RedoCommand}"
-                        IsEnabled="{Binding ActiveDocument.CanRedo}"
-                        Padding="8,5"
-                        ToolTip.Tip="Redo (Ctrl+Y)" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Select" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Select" Padding="8,5" />
-                <Button Content="Highlight" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Highlight" Padding="8,5" />
-                <Button Content="Underline" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Underline" Padding="8,5" />
-                <Button Content="Strike" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Strikethrough" Padding="8,5" />
-                <Button Content="Pen" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Ink" Padding="8,5" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Rect" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Rectangle" Padding="8,5" />
-                <Button Content="Ellipse" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Ellipse" Padding="8,5" />
-                <Button Content="Line" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Line" Padding="8,5" />
-                <Button Content="Arrow" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Arrow" Padding="8,5" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Note" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="StickyNote" Padding="8,5" />
-                <Button Content="Text Box" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="TextBox" Padding="8,5" />
-                <Button Content="Stamp" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Stamp" Padding="8,5" />
-                <Button Content="Sign..." Click="OnSignDocumentClick" Padding="8,5" ToolTip.Tip="Create or place an e-signature" />
-                <Button Content="Insert Image..." Click="OnInsertImageClick" Padding="8,5" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <TextBlock Text="{Binding ActiveDocument.ActiveToolLabel}"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center"
-                           Margin="4,0" />
-              </StackPanel>
-            </StackPanel>
-
-            <!-- EDIT RIBBON (Phase 7: Direct PDF Object Editing & Tesseract OCR) -->
+            <!-- EDIT SUB-BAR -->
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsEditRibbon}">
-              <TextBlock Text="Open a PDF to edit existing text/objects or run offline Tesseract OCR."
-                         IsVisible="{Binding !HasActiveDocument}"
-                         VerticalAlignment="Center"
-                         Opacity="0.7"
-                         FontSize="12" />
-
-              <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasActiveDocument}">
-                <ToggleButton Content="Edit Content (Text &amp; Objects)"
-                              IsChecked="{Binding ActiveDocument.IsEditContentMode, Mode=OneWay}"
-                              Command="{Binding ActiveDocument.ToggleEditContentModeCommand}"
-                              Padding="10,5"
-                              ToolTip.Tip="Inspect and edit existing PDF text blocks, images, and vectors in place" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Run OCR (Searchable Layer)"
-                        Command="{Binding ActiveDocument.RunOcrOnCurrentPageCommand}"
-                        IsEnabled="{Binding !ActiveDocument.IsOcrRunning}"
-                        Padding="10,5"
-                        ToolTip.Tip="Run offline Tesseract OCR on the current page to add an invisible searchable text layer" />
-
-                <Button Content="Edit Scanned Text (OCR)"
-                        Command="{Binding ActiveDocument.EditScannedTextOnCurrentPageCommand}"
-                        IsEnabled="{Binding !ActiveDocument.IsOcrRunning}"
-                        Padding="10,5"
-                        ToolTip.Tip="Detect text on scanned pages, mask background, and replace with editable text" />
-
-                <Button Content="Delete Object"
-                        Command="{Binding ActiveDocument.DeleteSelectedEditableObjectCommand}"
-                        IsVisible="{Binding ActiveDocument.HasSelectedEditableObject}"
-                        Background="#991B1B"
-                        Foreground="#FFFFFF"
-                        Padding="10,5" />
-              </StackPanel>
+              <ToggleButton Content="Edit Content (Text &amp; Objects)"
+                            IsChecked="{Binding ActiveDocument.IsEditContentMode, Mode=OneWay}"
+                            Command="{Binding ActiveDocument.ToggleEditContentModeCommand}"
+                            IsEnabled="{Binding HasActiveDocument}"
+                            Padding="10,4" CornerRadius="5" />
+              <Button Content="Run OCR (Searchable Layer)"
+                      Command="{Binding ActiveDocument.RunOcrOnCurrentPageCommand}"
+                      IsEnabled="{Binding HasActiveDocument}"
+                      Padding="10,4" CornerRadius="5" />
+              <Button Content="Edit Scanned Text (OCR)"
+                      Command="{Binding ActiveDocument.EditScannedTextOnCurrentPageCommand}"
+                      IsEnabled="{Binding HasActiveDocument}"
+                      Padding="10,4" CornerRadius="5" />
+              <Button Content="Delete Object"
+                      Command="{Binding ActiveDocument.DeleteSelectedEditableObjectCommand}"
+                      IsVisible="{Binding ActiveDocument.HasSelectedEditableObject, FallbackValue=False}"
+                      Background="#DC2626" Foreground="#FFFFFF"
+                      Padding="10,4" CornerRadius="5" />
             </StackPanel>
 
-            <!-- PROTECT RIBBON (Phase 8: True Redaction, Metadata Scrubber, Optimization, AES-256) -->
+            <!-- PAGES SUB-BAR -->
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsPagesRibbon}">
+              <Button Content="Combine / Merge PDFs..." Click="OnMergePdfsClick" Background="#1473E6" Foreground="#FFFFFF" Padding="10,4" CornerRadius="5" />
+              <Button Content="Rotate CW 90°" Command="{Binding ActiveDocument.RotateCurrentPageCwCommand}" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Rotate CCW 90°" Command="{Binding ActiveDocument.RotateCurrentPageCcwCommand}" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="180°" Command="{Binding ActiveDocument.RotateCurrentPage180Command}" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Move Up" Command="{Binding ActiveDocument.MoveCurrentPageUpCommand}" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Move Down" Command="{Binding ActiveDocument.MoveCurrentPageDownCommand}" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="+ Blank Page" Command="{Binding ActiveDocument.InsertBlankPageAfterCurrentCommand}" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Delete Page" Command="{Binding ActiveDocument.DeleteCurrentPageCommand}" IsEnabled="{Binding ActiveDocument.CanDeleteCurrentPage, FallbackValue=False}" Padding="8,4" />
+              <TextBox Width="90" Watermark="1-3, 5" Text="{Binding ActiveDocument.SplitRangeText, Mode=TwoWay}" VerticalAlignment="Center" IsEnabled="{Binding HasActiveDocument}" />
+              <Button Content="Extract Range..." Click="OnExtractPagesClick" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Export PNG" Click="OnExportCurrentPngClick" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Export JPG" Click="OnExportCurrentJpgClick" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Export All PNG..." Click="OnExportAllPngClick" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+            </StackPanel>
+
+            <!-- ANNOTATE SUB-BAR -->
+            <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsAnnotateRibbon}">
+              <Button Content="Select" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Select" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Highlight" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Highlight" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Underline" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Underline" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Strike" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Strikethrough" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Pen" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Ink" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Eraser" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Eraser" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Rect" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Rectangle" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Ellipse" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Ellipse" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Line" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Line" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Arrow" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Arrow" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Note" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="StickyNote" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Text Box" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="TextBox" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Stamp" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Stamp" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+              <Button Content="Insert Image..." Click="OnInsertImageClick" IsEnabled="{Binding HasActiveDocument}" Padding="8,4" />
+            </StackPanel>
+
+            <!-- PROTECT SUB-BAR -->
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsProtectRibbon}">
-              <TextBlock Text="Open a PDF to use redaction, metadata scrubbing, optimization, and AES-256 encryption."
-                         IsVisible="{Binding !HasActiveDocument}"
-                         VerticalAlignment="Center"
-                         Opacity="0.7"
-                         FontSize="12" />
-
-              <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasActiveDocument}">
-                <Button Content="Mark Redaction"
-                        Command="{Binding ActiveDocument.SelectToolCommand}"
-                        CommandParameter="Redaction"
-                        Background="#991B1B"
-                        Foreground="#FFFFFF"
-                        Padding="10,5"
-                        CornerRadius="5"
-                        ToolTip.Tip="Drag over sensitive content, then Save to permanently strip underlying text/objects" />
-
-                <Border Width="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="4,2" />
-
-                <Button Content="Scrub Metadata..."
-                        Click="OnScrubMetadataClick"
-                        Padding="10,5"
-                        ToolTip.Tip="One-click removal of Author, Title, Creator, Timestamps, and hidden XMP metadata" />
-
-                <Button Content="Optimize Size..."
-                        Click="OnOptimizePdfClick"
-                        Padding="10,5"
-                        ToolTip.Tip="Strip unused PDF objects and compress streams to reduce file size" />
-
-                <Button Content="Encrypt (AES-256)..."
-                        Click="OnEncryptPdfClick"
-                        Padding="10,5"
-                        ToolTip.Tip="Protect PDF with AES-256 password encryption and print/copy permissions" />
-              </StackPanel>
+              <Button Content="Mark Redaction" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Redaction" IsEnabled="{Binding HasActiveDocument}" Background="#DC2626" Foreground="#FFFFFF" Padding="10,4" CornerRadius="5" />
+              <Button Content="Scrub Metadata..." Click="OnScrubMetadataClick" IsEnabled="{Binding HasActiveDocument}" Padding="10,4" />
+              <Button Content="Compress / Optimize..." Click="OnOptimizePdfClick" IsEnabled="{Binding HasActiveDocument}" Padding="10,4" />
+              <Button Content="Encrypt (AES-256)..." Click="OnEncryptPdfClick" IsEnabled="{Binding HasActiveDocument}" Padding="10,4" />
             </StackPanel>
           </Grid>
         </ScrollViewer>
       </Border>
-
-      <!-- Document Tab Bar -->
-      <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-              BorderThickness="0,0,0,1"
-              Padding="8,4"
-              IsVisible="{Binding HasActiveDocument}">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <ItemsControl ItemsSource="{Binding OpenDocuments}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="6" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:DocumentViewModel">
-                  <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-                          BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-                          BorderThickness="1"
-                          CornerRadius="5"
-                          Padding="10,4">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                      <Button Content="{Binding TabTitle}"
-                              Click="OnDocumentTabClick"
-                              Tag="{Binding}"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              Padding="0"
-                              FontSize="12" />
-                      <Button Content="×"
-                              Click="OnCloseDocumentTabClick"
-                              Tag="{Binding}"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              Padding="4,0"
-                              FontSize="13"
-                              ToolTip.Tip="Close Tab (Ctrl+W)" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <Button Content="+"
-                    Click="OnOpenFileClick"
-                    Padding="8,2"
-                    FontSize="13"
-                    ToolTip.Tip="Open another PDF (Ctrl+O)" />
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
     </StackPanel>
-
-    <!-- 2. Bottom Status Bar -->
-    <Border DockPanel.Dock="Bottom"
-            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-            BorderThickness="0,1,0,0"
-            Padding="12,5">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-        <TextBlock Grid.Column="0"
-                   Text="{Binding StatusMessage}"
-                   FontSize="12"
-                   Opacity="0.8"
-                   VerticalAlignment="Center" />
-
-        <TextBlock Grid.Column="1"
-                   Text="{Binding ActiveDocument.PageCounterText, FallbackValue=''}"
-                   IsVisible="{Binding HasActiveDocument}"
-                   FontSize="12"
-                   FontWeight="SemiBold"
-                   Margin="0,0,16,0"
-                   VerticalAlignment="Center" />
-
-        <StackPanel Grid.Column="2"
-                    Orientation="Horizontal"
-                    Spacing="8"
-                    IsVisible="{Binding HasActiveDocument}"
-                    VerticalAlignment="Center"
-                    Margin="0,0,16,0">
-          <Slider x:Name="ZoomSlider"
-                  Width="110"
-                  Minimum="0.25"
-                  Maximum="4.0"
-                  Value="{Binding ActiveDocument.ZoomLevel, Mode=OneWay}"
-                  ValueChanged="OnZoomSliderValueChanged"
-                  VerticalAlignment="Center" />
-          <TextBlock Text="{Binding ActiveDocument.ZoomPercentageText}"
-                     FontSize="12"
-                     MinWidth="38"
-                     VerticalAlignment="Center" />
-        </StackPanel>
-
-        <TextBlock Grid.Column="3"
-                   Text="{Binding EngineStatus}"
-                   FontSize="11"
-                   Foreground="#10B981"
-                   VerticalAlignment="Center" />
-      </Grid>
-    </Border>
 
     <!-- Error Banner -->
     <Border DockPanel.Dock="Top"
-            Background="#451A1A"
-            BorderBrush="#991B1B"
+            Background="#FEF2F2"
+            BorderBrush="#FECACA"
             BorderThickness="0,0,0,1"
-            Padding="14,8"
+            Padding="14,7"
             IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock Text="{Binding ErrorMessage}"
-                 Foreground="#FCA5A5"
-                 FontSize="12"
-                 TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ErrorMessage}" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" />
     </Border>
 
-    <!-- 3. Left Collapsible Sidebar (Thumbnails with Drag-and-Drop Reorder & Outline/Bookmarks) -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- 2. LEFT "ALL TOOLS" DRAWER (Acrobat-style clean white vertical list)    -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
     <Border DockPanel.Dock="Left"
-            Width="240"
-            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Width="220"
+            Background="#FFFFFF"
+            BorderBrush="#E5E5E5"
             BorderThickness="0,0,1,0"
-            IsVisible="{Binding IsLeftSidebarOpen}">
-      <TabControl SelectedIndex="{Binding ActiveSidebarTab}">
-        <!-- Thumbnails Tab -->
-        <TabItem Header="Thumbnails">
-          <Grid RowDefinitions="Auto,*">
-            <TextBlock Grid.Row="0"
-                       Text="Drag thumbnails to reorder pages"
-                       IsVisible="{Binding HasActiveDocument}"
-                       FontSize="11"
-                       Opacity="0.55"
-                       HorizontalAlignment="Center"
-                       Margin="0,6,0,2" />
+            IsVisible="{Binding IsAllToolsOpen}">
+      <DockPanel>
+        <!-- Drawer Header -->
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="14,12,10,8">
+          <TextBlock Grid.Column="0" Text="All tools" FontSize="14" FontWeight="SemiBold" Foreground="#1F2937" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Content="×" Command="{Binding CloseAllToolsCommand}" Classes="iconBtn" Width="26" Height="26" FontSize="15" Foreground="#4B5563" />
+        </Grid>
 
-            <TextBlock Grid.Row="1"
-                       Text="Open a PDF to view page thumbnails."
-                       IsVisible="{Binding !HasActiveDocument}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Opacity="0.6"
+        <!-- Tool Items -->
+        <ScrollViewer Padding="6,2,6,12">
+          <StackPanel Spacing="2">
+            <Button Classes="toolRow" Click="OnExportCurrentPngClick" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M12,18 V12 M9,15 L12,12 L15,15" Stroke="#0D9488" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Export a PDF" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnAllToolsEditPdfClick" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,20 H8 L18.5,9.5 A2.1,2.1 0 0,0 15.5,6.5 L5,17 V20 Z" Stroke="#DB2777" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Edit a PDF" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Command="{Binding ActiveDocument.InsertBlankPageAfterCurrentCommand}" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M12,11 V17 M9,14 H15" Stroke="#DC2626" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Insert blank page" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnMergePdfsClick">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M8,6 H18 V16 H8 Z M4,10 H6 V18 H14 V20 H4 Z" Stroke="#2563EB" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Combine files" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnAllToolsOrganizePagesClick">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z" Stroke="#16A34A" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Organize pages" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnSignDocumentClick" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M3,19 H21 M5,15 C7,9 10,9 11,13 C12,16 15,11 19,14" Stroke="#7C3AED" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="E-Sign document" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Command="{Binding ActiveDocument.RunOcrOnCurrentPageCommand}" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,7 V4 H7 M17,4 H20 V7 M20,17 V20 H17 M7,20 H4 V17 M7,12 H17" Stroke="#059669" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Scan &amp; OCR" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Command="{Binding ActiveDocument.EditScannedTextOnCurrentPageCommand}" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,6 H20 M4,12 H14 M4,18 H11 M16,15 L20,19 M20,15 L16,19" Stroke="#0891B2" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Edit scanned text" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnEncryptPdfClick" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M12,2 L4,5 V11 C4,16.5 7.4,20.7 12,22 C16.6,20.7 20,16.5 20,11 V5 Z" Stroke="#1D4ED8" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Protect a PDF" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Command="{Binding ActiveDocument.SelectToolCommand}" CommandParameter="Redaction" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M3,6 H21 V11 H3 Z M3,14 H14 V18 H3 Z" Stroke="#B91C1C" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Redact a PDF" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnOptimizePdfClick" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,12 H20 M12,4 V9 M9,6 L12,9 L15,6 M12,20 V15 M9,18 L12,15 L15,18" Stroke="#EA580C" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Compress a PDF" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Click="OnScrubMetadataClick" IsEnabled="{Binding HasActiveDocument}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,7 H20 M10,11 V17 M14,11 V17 M6,7 L7,20 H17 L18,7 M9,7 V4 H15 V7" Stroke="#475569" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Scrub metadata" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="toolRow" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Inspector">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Data="M4,6 H20 M4,12 H20 M4,18 H20 M8,4 V8 M16,10 V14 M11,16 V20" Stroke="#6366F1" StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" />
+                <TextBlock Text="Properties &amp; Forms" FontSize="12.5" Foreground="#2C2C2C" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- 3. RIGHT VERTICAL RAIL (Top: Panels | Bottom: Page Nav & Zoom Controls) -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <Border DockPanel.Dock="Right"
+            Width="46"
+            Background="#FFFFFF"
+            BorderBrush="#E5E5E5"
+            BorderThickness="1,0,0,0"
+            Padding="0,10">
+      <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Top Rail Icons: Comments, Outline, Thumbnails, Inspector -->
+        <StackPanel Grid.Row="0" Spacing="8" HorizontalAlignment="Center">
+          <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Comments" ToolTip.Tip="Comments &amp; Annotations">
+            <Path Data="M4,4 H20 V16 H8 L4,20 Z" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Outline" ToolTip.Tip="Bookmarks / Outline">
+            <Path Data="M6,3 H18 V21 L12,16 L6,21 Z" Stroke="#374151" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Thumbnails" ToolTip.Tip="Page Thumbnails (Drag to Reorder)">
+            <Path Data="M4,4 H14 V16 H4 Z M8,8 H20 V20 H8 Z" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Command="{Binding ToggleRightPanelCommand}" CommandParameter="Inspector" ToolTip.Tip="Inspector &amp; Tool Properties">
+            <Path Data="M4,6 H20 M4,12 H20 M4,18 H20 M9,4 V8 M15,10 V14 M10,16 V20" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+          </Button>
+        </StackPanel>
+
+        <!-- Bottom Rail Controls: Page Counter, Prev/Next, Rotate, Fit, Zoom +/- -->
+        <StackPanel Grid.Row="2"
+                    Spacing="6"
+                    HorizontalAlignment="Center"
+                    IsVisible="{Binding HasActiveDocument}">
+          <!-- Current page badge -->
+          <Border BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="4" Width="30" Height="26" HorizontalAlignment="Center">
+            <TextBlock Text="{Binding ActiveDocument.CurrentPage}"
                        FontSize="12"
-                       TextWrapping="Wrap"
-                       Margin="16" />
+                       Foreground="#1F2937"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="{Binding ActiveDocument.PageCount}"
+                     FontSize="11"
+                     Foreground="#6B7280"
+                     HorizontalAlignment="Center"
+                     Margin="0,-2,0,2" />
 
+          <Button Classes="iconBtn" Height="26" Command="{Binding ActiveDocument.PreviousPageCommand}" ToolTip.Tip="Previous Page">
+            <Path Data="M6,15 L12,9 L18,15" Stroke="#374151" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Height="26" Command="{Binding ActiveDocument.NextPageCommand}" ToolTip.Tip="Next Page">
+            <Path Data="M6,9 L12,15 L18,9" Stroke="#374151" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
+          </Button>
+
+          <Border Height="1" Width="26" Background="#E5E5E5" Margin="0,2" />
+
+          <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.RotateCurrentPageCwCommand}" ToolTip.Tip="Rotate 90° CW">
+            <Path Data="M20,11 A8,8 0 1,1 17.5,5.3 M20,4 V11 H13" Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.FitToWidthCommand}" ToolTip.Tip="Fit to Width">
+            <Path Data="M4,6 V18 M20,6 V18 M7,12 H17 M10,9 L7,12 L10,15 M14,9 L17,12 L14,15" Stroke="#374151" StrokeThickness="1.6" Width="16" Height="16" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.ZoomInCommand}" ToolTip.Tip="Zoom In (Ctrl++)">
+            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M11,8 V14 M8,11 H14" Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+          <Button Classes="iconBtn" Height="28" Command="{Binding ActiveDocument.ZoomOutCommand}" ToolTip.Tip="Zoom Out (Ctrl+-)">
+            <Path Data="M11,4 A7,7 0 1,0 11,18 A7,7 0 1,0 11,4 M16.5,16.5 L21,21 M8,11 H14" Stroke="#374151" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+          <TextBlock Text="{Binding ActiveDocument.ZoomPercentageText}"
+                     FontSize="10"
+                     Foreground="#6B7280"
+                     HorizontalAlignment="Center" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- 4. RIGHT SLIDE-OUT DRAWER (Thumbnails / Outline / Comments / Inspector) -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <Border DockPanel.Dock="Right"
+            Width="265"
+            Background="#FFFFFF"
+            BorderBrush="#E5E5E5"
+            BorderThickness="1,0,0,0"
+            IsVisible="{Binding IsRightDrawerOpen}">
+      <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="14,12,10,8">
+          <TextBlock Grid.Column="0" Text="{Binding RightPanelTitle}" FontSize="14" FontWeight="SemiBold" Foreground="#1F2937" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Content="×" Command="{Binding CloseRightPanelCommand}" Classes="iconBtn" Width="26" Height="26" FontSize="15" Foreground="#4B5563" />
+        </Grid>
+
+        <Grid>
+          <!-- A. THUMBNAILS PANEL -->
+          <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsThumbnailsPanel}">
+            <TextBlock Grid.Row="0" Text="Drag thumbnails to reorder pages" IsVisible="{Binding HasActiveDocument}" FontSize="11" Foreground="#6B7280" HorizontalAlignment="Center" Margin="0,0,0,6" />
+            <TextBlock Grid.Row="1" Text="Open a PDF to view page thumbnails." IsVisible="{Binding !HasActiveDocument}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#6B7280" FontSize="12" />
             <ScrollViewer Grid.Row="1" IsVisible="{Binding HasActiveDocument}" Padding="8">
               <ItemsControl ItemsSource="{Binding ActiveDocument.Pages}">
                 <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Vertical" Spacing="10" />
-                  </ItemsPanelTemplate>
+                  <ItemsPanelTemplate><StackPanel Orientation="Vertical" Spacing="10" /></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PdfPageViewModel">
@@ -524,14 +606,9 @@
                                 CornerRadius="3"
                                 Width="140"
                                 MinHeight="160">
-                          <Image Source="{Binding ThumbnailImage}"
-                                 Stretch="Uniform"
-                                 Width="136" />
+                          <Image Source="{Binding ThumbnailImage}" Stretch="Uniform" Width="136" />
                         </Border>
-                        <TextBlock Text="{Binding PageNumber}"
-                                   FontSize="11"
-                                   HorizontalAlignment="Center"
-                                   Opacity="0.8" />
+                        <TextBlock Text="{Binding PageNumber}" FontSize="11" HorizontalAlignment="Center" Foreground="#4B5563" />
                       </StackPanel>
                     </Border>
                   </DataTemplate>
@@ -539,65 +616,33 @@
               </ItemsControl>
             </ScrollViewer>
           </Grid>
-        </TabItem>
 
-        <!-- Outline / Bookmarks Tab -->
-        <TabItem Header="Outline">
-          <Grid>
-            <TextBlock Text="No bookmarks available in this document."
-                       IsVisible="{Binding !ActiveDocument.HasBookmarks, FallbackValue=True}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Opacity="0.6"
-                       FontSize="12"
-                       TextWrapping="Wrap"
-                       Margin="16" />
-
-            <TreeView ItemsSource="{Binding ActiveDocument.Bookmarks}"
-                      IsVisible="{Binding ActiveDocument.HasBookmarks, FallbackValue=False}"
-                      SelectionChanged="OnBookmarkSelectionChanged"
-                      Padding="4">
+          <!-- B. OUTLINE / BOOKMARKS PANEL -->
+          <Grid IsVisible="{Binding IsOutlinePanel}">
+            <TextBlock Text="No bookmarks available in this document." IsVisible="{Binding !ActiveDocument.HasBookmarks, FallbackValue=True}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#6B7280" FontSize="12" TextWrapping="Wrap" Margin="16" />
+            <TreeView ItemsSource="{Binding ActiveDocument.Bookmarks}" IsVisible="{Binding ActiveDocument.HasBookmarks, FallbackValue=False}" SelectionChanged="OnBookmarkSelectionChanged" Padding="6">
               <TreeView.ItemTemplate>
                 <TreeDataTemplate DataType="models:PdfBookmarkItem" ItemsSource="{Binding Children}">
-                  <TextBlock Text="{Binding Title}"
-                             FontSize="12"
-                             TextTrimming="CharacterEllipsis"
-                             ToolTip.Tip="{Binding Title}" />
+                  <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" />
                 </TreeDataTemplate>
               </TreeView.ItemTemplate>
             </TreeView>
           </Grid>
-        </TabItem>
 
-        <!-- Comments / Annotations List Tab (Phase 5) -->
-        <TabItem Header="Comments">
-          <Grid>
-            <TextBlock Text="No annotations or comments yet."
-                       IsVisible="{Binding !ActiveDocument.HasAnnotations, FallbackValue=True}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Opacity="0.6"
-                       FontSize="12"
-                       TextWrapping="Wrap"
-                       Margin="16" />
-
-            <ScrollViewer IsVisible="{Binding ActiveDocument.HasAnnotations, FallbackValue=False}" Padding="6">
+          <!-- C. COMMENTS / ANNOTATIONS PANEL -->
+          <Grid IsVisible="{Binding IsCommentsPanel}">
+            <TextBlock Text="No comments or annotations yet." IsVisible="{Binding !ActiveDocument.HasAnnotations, FallbackValue=True}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#6B7280" FontSize="12" TextWrapping="Wrap" Margin="16" />
+            <ScrollViewer IsVisible="{Binding ActiveDocument.HasAnnotations, FallbackValue=False}" Padding="8">
               <ItemsControl ItemsSource="{Binding ActiveDocument.AllAnnotations}">
                 <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Vertical" Spacing="6" />
-                  </ItemsPanelTemplate>
+                  <ItemsPanelTemplate><StackPanel Orientation="Vertical" Spacing="6" /></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AnnotationListItem">
-                    <Button Click="OnCommentItemClick"
-                            Tag="{Binding}"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
-                            Padding="8,6">
+                    <Button Click="OnCommentItemClick" Tag="{Binding}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,6">
                       <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding HeaderText}" FontSize="11" FontWeight="SemiBold" Opacity="0.85" />
-                        <TextBlock Text="{Binding PreviewText}" FontSize="12" TextTrimming="CharacterEllipsis" Opacity="0.75" />
+                        <TextBlock Text="{Binding HeaderText}" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding PreviewText}" FontSize="12" TextTrimming="CharacterEllipsis" Opacity="0.8" />
                       </StackPanel>
                     </Button>
                   </DataTemplate>
@@ -605,157 +650,131 @@
               </ItemsControl>
             </ScrollViewer>
           </Grid>
-        </TabItem>
-      </TabControl>
-    </Border>
 
-    <!-- 4. Right Collapsible Inspector Panel (Phase 5 Tool & Overlay Properties) -->
-    <Border DockPanel.Dock="Right"
-            Width="260"
-            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-            BorderThickness="1,0,0,0"
-            IsVisible="{Binding IsRightInspectorOpen}">
-      <ScrollViewer Padding="14">
-        <StackPanel Spacing="12">
-          <TextBlock Text="INSPECTOR" FontSize="11" FontWeight="SemiBold" Opacity="0.6" />
+          <!-- D. INSPECTOR / PROPERTIES PANEL -->
+          <ScrollViewer IsVisible="{Binding IsInspectorPanel}" Padding="14,4,14,14">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Open a PDF to inspect properties." IsVisible="{Binding !HasActiveDocument}" FontSize="12" Foreground="#6B7280" />
 
-          <StackPanel Spacing="6" IsVisible="{Binding HasActiveDocument}">
-            <TextBlock Text="Document" FontSize="12" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding ActiveDocument.TabTitle}" FontSize="12" TextWrapping="Wrap" Opacity="0.85" />
-            <TextBlock Text="{Binding ActiveDocument.PageCounterText}" FontSize="12" Opacity="0.75" />
-            <TextBlock Text="{Binding ActiveDocument.CurrentPageDimensionsText, StringFormat='Page Size: {0}'}"
-                       FontSize="12"
-                       Opacity="0.75" />
+              <StackPanel Spacing="6" IsVisible="{Binding HasActiveDocument}">
+                <TextBlock Text="{Binding ActiveDocument.TabTitle}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ActiveDocument.CurrentPageDimensionsText, StringFormat='Page Size: {0}'}" FontSize="12" Foreground="#6B7280" />
 
-            <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="0,6" />
+                <!-- View Modes -->
+                <TextBlock Text="Page Layout" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280" Margin="0,4,0,0" />
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Button Content="Continuous" Command="{Binding SetContinuousModeCommand}" FontSize="11" Padding="7,4" />
+                  <Button Content="Single" Command="{Binding SetSinglePageModeCommand}" FontSize="11" Padding="7,4" />
+                  <Button Content="2-Page" Command="{Binding SetTwoPageModeCommand}" FontSize="11" Padding="7,4" />
+                </StackPanel>
 
-            <!-- Annotation Style Controls -->
-            <TextBlock Text="Annotation Style" FontSize="12" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding ActiveDocument.ActiveToolLabel}" FontSize="11" Opacity="0.75" />
+                <Border Height="1" Background="#E5E5E5" Margin="0,6" />
 
-            <WrapPanel Orientation="Horizontal" Margin="0,2">
-              <Button Width="24" Height="24" Margin="2" Background="#FACC15" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="yellow" ToolTip.Tip="Yellow" />
-              <Button Width="24" Height="24" Margin="2" Background="#EF4444" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="red" ToolTip.Tip="Red" />
-              <Button Width="24" Height="24" Margin="2" Background="#3B82F6" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="blue" ToolTip.Tip="Blue" />
-              <Button Width="24" Height="24" Margin="2" Background="#22C55E" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="green" ToolTip.Tip="Green" />
-              <Button Width="24" Height="24" Margin="2" Background="#F97316" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="orange" ToolTip.Tip="Orange" />
-              <Button Width="24" Height="24" Margin="2" Background="#A855F7" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="purple" ToolTip.Tip="Purple" />
-              <Button Width="24" Height="24" Margin="2" Background="#111827" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="black" ToolTip.Tip="Black" />
-            </WrapPanel>
+                <!-- Annotation Style -->
+                <TextBlock Text="Annotation Style" FontSize="12" FontWeight="SemiBold" />
+                <WrapPanel Orientation="Horizontal">
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsYellowColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#FACC15" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="yellow" ToolTip.Tip="Yellow" />
+                  </Border>
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsRedColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#EF4444" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="red" ToolTip.Tip="Red" />
+                  </Border>
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsBlueColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#1473E6" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="blue" ToolTip.Tip="Blue" />
+                  </Border>
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsGreenColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#22C55E" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="green" ToolTip.Tip="Green" />
+                  </Border>
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsOrangeColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#F97316" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="orange" ToolTip.Tip="Orange" />
+                  </Border>
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsPurpleColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#A855F7" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="purple" ToolTip.Tip="Purple" />
+                  </Border>
+                  <Border Padding="2" CornerRadius="14" BorderThickness="2" Margin="1" BorderBrush="{Binding ActiveDocument.IsBlackColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                    <Button Width="20" Height="20" CornerRadius="10" Background="#111827" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="black" ToolTip.Tip="Black" />
+                  </Border>
+                </WrapPanel>
 
-            <TextBlock Text="{Binding ActiveDocument.ActiveStrokeWidth, StringFormat='Stroke Width: {0:F1} pt'}" FontSize="11" Opacity="0.8" />
-            <Slider Minimum="1" Maximum="12" Value="{Binding ActiveDocument.ActiveStrokeWidth, Mode=TwoWay}" />
+                <TextBlock Text="{Binding ActiveDocument.ActiveStrokeWidth, StringFormat='Stroke Width: {0:F1} pt'}" FontSize="11" Foreground="#4B5563" />
+                <Slider Minimum="1" Maximum="12" Value="{Binding ActiveDocument.ActiveStrokeWidth, Mode=TwoWay}" />
 
-            <TextBlock Text="{Binding ActiveDocument.ActiveOpacity, StringFormat='Opacity: {0:P0}'}" FontSize="11" Opacity="0.8" />
-            <Slider Minimum="0.15" Maximum="1.0" Value="{Binding ActiveDocument.ActiveOpacity, Mode=TwoWay}" />
+                <TextBlock Text="{Binding ActiveDocument.ActiveOpacity, StringFormat='Opacity: {0:P0}'}" FontSize="11" Foreground="#4B5563" />
+                <Slider Minimum="0.15" Maximum="1.0" Value="{Binding ActiveDocument.ActiveOpacity, Mode=TwoWay}" />
 
-            <TextBlock Text="{Binding ActiveDocument.ActiveFontSize, StringFormat='Font Size: {0:F0} pt'}" FontSize="11" Opacity="0.8" />
-            <Slider Minimum="8" Maximum="48" Value="{Binding ActiveDocument.ActiveFontSize, Mode=TwoWay}" />
+                <TextBlock Text="{Binding ActiveDocument.ActiveFontSize, StringFormat='Font Size: {0:F0} pt'}" FontSize="11" Foreground="#4B5563" />
+                <Slider Minimum="8" Maximum="48" Value="{Binding ActiveDocument.ActiveFontSize, Mode=TwoWay}" />
 
-            <TextBlock Text="Stamp Preset" FontSize="11" Opacity="0.8" Margin="0,4,0,0" />
-            <WrapPanel Orientation="Horizontal">
-              <Button Content="APPROVED" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="APPROVED" FontSize="10" Padding="6,3" Margin="2" />
-              <Button Content="CONFIDENTIAL" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="CONFIDENTIAL" FontSize="10" Padding="6,3" Margin="2" />
-              <Button Content="DRAFT" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="DRAFT" FontSize="10" Padding="6,3" Margin="2" />
-              <Button Content="REVIEWED" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="REVIEWED" FontSize="10" Padding="6,3" Margin="2" />
-            </WrapPanel>
+                <WrapPanel Orientation="Horizontal">
+                  <Button Content="APPROVED" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="APPROVED" FontSize="10" Padding="5,3" Margin="2" />
+                  <Button Content="CONFIDENTIAL" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="CONFIDENTIAL" FontSize="10" Padding="5,3" Margin="2" />
+                  <Button Content="DRAFT" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="DRAFT" FontSize="10" Padding="5,3" Margin="2" />
+                  <Button Content="REVIEWED" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="REVIEWED" FontSize="10" Padding="5,3" Margin="2" />
+                </WrapPanel>
 
-            <!-- Selected PDF Object Editor (Phase 7) -->
-            <StackPanel Spacing="6" IsVisible="{Binding ActiveDocument.HasSelectedEditableObject}" Margin="0,6,0,0">
-              <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="0,2" />
-              <TextBlock Text="Selected PDF Object" FontSize="12" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding ActiveDocument.SelectedEditableObject.TypeLabel}" FontSize="11" Opacity="0.75" />
+                <!-- Selected PDF Object Editor -->
+                <StackPanel Spacing="6" IsVisible="{Binding ActiveDocument.HasSelectedEditableObject}" Margin="0,6,0,0">
+                  <Border Height="1" Background="#E5E5E5" />
+                  <TextBlock Text="Selected PDF Object" FontSize="12" FontWeight="SemiBold" />
+                  <TextBox IsVisible="{Binding ActiveDocument.SelectedEditableObject.IsTextObject}"
+                           Text="{Binding ActiveDocument.SelectedEditableObject.Text, Mode=TwoWay}"
+                           AcceptsReturn="True" MinHeight="60" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Button Content="←" Command="{Binding ActiveDocument.NudgeSelectedObjectLeftCommand}" Width="32" HorizontalContentAlignment="Center" />
+                    <Button Content="↑" Command="{Binding ActiveDocument.NudgeSelectedObjectUpCommand}" Width="32" HorizontalContentAlignment="Center" />
+                    <Button Content="↓" Command="{Binding ActiveDocument.NudgeSelectedObjectDownCommand}" Width="32" HorizontalContentAlignment="Center" />
+                    <Button Content="→" Command="{Binding ActiveDocument.NudgeSelectedObjectRightCommand}" Width="32" HorizontalContentAlignment="Center" />
+                    <Button Content="↻ 90°" Command="{Binding ActiveDocument.RotateSelectedObject90Command}" Padding="6,4" />
+                  </StackPanel>
+                  <Slider Minimum="0.25" Maximum="3.0" Value="{Binding ActiveDocument.SelectedEditableObject.Scale, Mode=TwoWay}" />
+                  <Button Content="Delete PDF Object" Command="{Binding ActiveDocument.DeleteSelectedEditableObjectCommand}" Background="#DC2626" Foreground="#FFFFFF" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </StackPanel>
 
-              <TextBox IsVisible="{Binding ActiveDocument.SelectedEditableObject.IsTextObject}"
-                       Text="{Binding ActiveDocument.SelectedEditableObject.Text, Mode=TwoWay}"
-                       AcceptsReturn="True"
-                       MinHeight="64"
-                       TextWrapping="Wrap"
-                       Watermark="Edit PDF text in place..." />
+                <!-- Selected Annotation Editor -->
+                <StackPanel Spacing="6" IsVisible="{Binding ActiveDocument.HasSelectedAnnotation}" Margin="0,6,0,0">
+                  <Border Height="1" Background="#E5E5E5" />
+                  <TextBlock Text="Selected Annotation Text" FontSize="12" FontWeight="SemiBold" />
+                  <TextBox Text="{Binding ActiveDocument.SelectedAnnotationText, Mode=TwoWay}" AcceptsReturn="True" MinHeight="52" TextWrapping="Wrap" />
+                  <Button Content="Delete Annotation (Del)" Command="{Binding ActiveDocument.DeleteSelectedAnnotationCommand}" Background="#DC2626" Foreground="#FFFFFF" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </StackPanel>
 
-              <TextBlock Text="Nudge Position" FontSize="11" Opacity="0.8" />
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <Button Content="←" Command="{Binding ActiveDocument.NudgeSelectedObjectLeftCommand}" Width="34" HorizontalContentAlignment="Center" />
-                <Button Content="↑" Command="{Binding ActiveDocument.NudgeSelectedObjectUpCommand}" Width="34" HorizontalContentAlignment="Center" />
-                <Button Content="↓" Command="{Binding ActiveDocument.NudgeSelectedObjectDownCommand}" Width="34" HorizontalContentAlignment="Center" />
-                <Button Content="→" Command="{Binding ActiveDocument.NudgeSelectedObjectRightCommand}" Width="34" HorizontalContentAlignment="Center" />
-                <Button Content="↻ 90°" Command="{Binding ActiveDocument.RotateSelectedObject90Command}" Padding="8,4" />
+                <Border Height="1" Background="#E5E5E5" Margin="0,6" />
+
+                <!-- Headers, Footers, Watermark & Form Flattening -->
+                <TextBlock Text="Document Overlays &amp; Forms" FontSize="12" FontWeight="SemiBold" />
+                <TextBox Watermark="Header text (applied on save)" Text="{Binding ActiveDocument.HeaderText, Mode=TwoWay}" />
+                <TextBox Watermark="Footer text (applied on save)" Text="{Binding ActiveDocument.FooterText, Mode=TwoWay}" />
+                <CheckBox Content="Add Page Numbers" IsChecked="{Binding ActiveDocument.IncludePageNumbers, Mode=TwoWay}" FontSize="12" />
+                <TextBox Watermark="Watermark text (e.g. DRAFT)" Text="{Binding ActiveDocument.WatermarkText, Mode=TwoWay}" />
+                <CheckBox Content="Flatten AcroForm on Save" IsChecked="{Binding ActiveDocument.FlattenFormsOnSave, Mode=TwoWay}" FontSize="12" />
               </StackPanel>
-
-              <TextBlock Text="{Binding ActiveDocument.SelectedEditableObject.Scale, StringFormat='Scale: {0:P0}'}" FontSize="11" Opacity="0.8" />
-              <Slider Minimum="0.25" Maximum="3.0" Value="{Binding ActiveDocument.SelectedEditableObject.Scale, Mode=TwoWay}" />
-
-              <Button Content="Delete PDF Object"
-                      Command="{Binding ActiveDocument.DeleteSelectedEditableObjectCommand}"
-                      Background="#991B1B"
-                      Foreground="#FFFFFF"
-                      HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center"
-                      Padding="8,5" />
             </StackPanel>
-
-            <!-- Selected Annotation Editor -->
-            <StackPanel Spacing="6" IsVisible="{Binding ActiveDocument.HasSelectedAnnotation}" Margin="0,6,0,0">
-              <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="0,2" />
-              <TextBlock Text="Selected Annotation Text" FontSize="12" FontWeight="SemiBold" />
-              <TextBox Text="{Binding ActiveDocument.SelectedAnnotationText, Mode=TwoWay}"
-                       AcceptsReturn="True"
-                       MinHeight="56"
-                       TextWrapping="Wrap"
-                       Watermark="Enter comment or text..." />
-              <Button Content="Delete Selected (Del)"
-                      Command="{Binding ActiveDocument.DeleteSelectedAnnotationCommand}"
-                      Background="#991B1B"
-                      Foreground="#FFFFFF"
-                      HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center"
-                      Padding="8,5" />
-            </StackPanel>
-
-            <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseLowBrush}" Margin="0,6" />
-
-            <!-- Headers, Footers, Page Numbers & Watermark (Applied on Save) -->
-            <TextBlock Text="Header, Footer &amp; Watermark" FontSize="12" FontWeight="SemiBold" />
-            <TextBox Watermark="Header text (applied on save)" Text="{Binding ActiveDocument.HeaderText, Mode=TwoWay}" />
-            <TextBox Watermark="Footer text (applied on save)" Text="{Binding ActiveDocument.FooterText, Mode=TwoWay}" />
-            <CheckBox Content="Add Page Numbers (Page X of Y)" IsChecked="{Binding ActiveDocument.IncludePageNumbers, Mode=TwoWay}" FontSize="12" />
-            <TextBox Watermark="Watermark text (e.g. DRAFT)" Text="{Binding ActiveDocument.WatermarkText, Mode=TwoWay}" />
-            <CheckBox Content="Flatten AcroForm fields on Save" IsChecked="{Binding ActiveDocument.FlattenFormsOnSave, Mode=TwoWay}" FontSize="12" />
-          </StackPanel>
-
-          <TextBlock Text="No document selected."
-                     IsVisible="{Binding !HasActiveDocument}"
-                     FontSize="12"
-                     Opacity="0.6" />
-        </StackPanel>
-      </ScrollViewer>
+          </ScrollViewer>
+        </Grid>
+      </DockPanel>
     </Border>
 
-    <!-- 5. Center Interactive Viewport -->
-    <Grid x:Name="ViewportContainer"
-          Background="{DynamicResource SystemControlPageBackgroundChromeLowBrush}">
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- 5. CENTER STUDIO CANVAS (#EAEAEA) + FLOATING LEFT QUICK-TOOL PILL       -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <Grid x:Name="ViewportContainer" Background="#EAEAEA">
       <!-- Empty Welcome State -->
       <StackPanel HorizontalAlignment="Center"
                   VerticalAlignment="Center"
                   Spacing="12"
                   MaxWidth="440"
                   IsVisible="{Binding !HasActiveDocument}">
-        <TextBlock Text="PDFDesk"
-                   FontSize="34"
-                   FontWeight="Bold"
-                   HorizontalAlignment="Center" />
-        <TextBlock Text="100% local, privacy-first, open-source desktop PDF workspace."
-                   FontSize="14"
-                   HorizontalAlignment="Center"
-                   Opacity="0.75" />
+        <TextBlock Text="PDFDesk" FontSize="34" FontWeight="Bold" Foreground="#1F2937" HorizontalAlignment="Center" />
+        <TextBlock Text="100% local, privacy-first, watermark-free desktop PDF editor."
+                   FontSize="14" Foreground="#4B5563" HorizontalAlignment="Center" TextAlignment="Center" />
         <Button Content="Open PDF File (Ctrl+O)"
                 Click="OnOpenFileClick"
                 HorizontalAlignment="Center"
-                Background="#2563EB"
+                Background="#1473E6"
                 Foreground="#FFFFFF"
-                Padding="20,10"
-                CornerRadius="8"
+                FontWeight="SemiBold"
+                Padding="22,10"
+                CornerRadius="20"
                 Margin="0,8,0,0" />
       </StackPanel>
 
@@ -766,41 +785,32 @@
                     VerticalScrollBarVisibility="Auto"
                     ScrollChanged="OnDocumentScrollChanged"
                     SizeChanged="OnDocumentViewportSizeChanged"
-                    Padding="24">
+                    Padding="64,20,24,24">
         <Grid HorizontalAlignment="Center">
-          <!-- Continuous & Single Page Vertical Stack -->
+          <!-- Continuous & Single Page Stack -->
           <ItemsControl ItemsSource="{Binding ActiveDocument.DisplayedPages}"
                         IsVisible="{Binding !ActiveDocument.IsTwoPageMode, FallbackValue=True}"
                         HorizontalAlignment="Center">
             <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Vertical" Spacing="16" />
-              </ItemsPanelTemplate>
+              <ItemsPanelTemplate><StackPanel Orientation="Vertical" Spacing="16" /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PdfPageViewModel">
                 <Border Background="#FFFFFF"
                         Width="{Binding DisplayWidth}"
                         Height="{Binding DisplayHeight}"
-                        BoxShadow="0 4 16 0 #55000000"
+                        BoxShadow="0 2 14 0 #33000000"
                         HorizontalAlignment="Center">
                   <Grid>
-                    <Image Source="{Binding Image}"
-                           Width="{Binding DisplayWidth}"
-                           Height="{Binding DisplayHeight}"
-                           Stretch="Fill" />
+                    <Image Source="{Binding Image}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
                     <controls:AnnotationOverlayControl
                            Page="{Binding}"
                            Document="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument}"
                            Width="{Binding DisplayWidth}"
                            Height="{Binding DisplayHeight}" />
-                    <!-- Interactive AcroForm Fields Overlay (Phase 6) -->
+                    <!-- Interactive AcroForm Overlay -->
                     <ItemsControl ItemsSource="{Binding FormFields}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                       <ItemsControl.Styles>
                         <Style Selector="ContentPresenter" x:DataType="vm:FormFieldViewModel">
                           <Setter Property="Canvas.Left" Value="{Binding X}" />
@@ -810,42 +820,17 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:FormFieldViewModel">
                           <Grid Width="{Binding Width}" Height="{Binding Height}">
-                            <TextBox IsVisible="{Binding IsTextField}"
-                                     Text="{Binding Value, Mode=TwoWay}"
-                                     AcceptsReturn="{Binding IsMultiline}"
-                                     Background="#CCEEF6FF"
-                                     Foreground="#111827"
-                                     BorderBrush="#3B82F6"
-                                     BorderThickness="1"
-                                     Padding="3,1"
-                                     MinHeight="14"
-                                     FontSize="12" />
-                            <CheckBox IsVisible="{Binding IsCheckOrRadio}"
-                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Padding="0" />
-                            <ComboBox IsVisible="{Binding IsComboBox}"
-                                      ItemsSource="{Binding Options}"
-                                      SelectedItem="{Binding Value, Mode=TwoWay}"
-                                      Background="#CCEEF6FF"
-                                      Foreground="#111827"
-                                      BorderBrush="#3B82F6"
-                                      Width="{Binding Width}"
-                                      Height="{Binding Height}"
-                                      FontSize="12" />
+                            <TextBox IsVisible="{Binding IsTextField}" Text="{Binding Value, Mode=TwoWay}" AcceptsReturn="{Binding IsMultiline}" Background="#CCEEF6FF" Foreground="#111827" BorderBrush="#1473E6" BorderThickness="1" Padding="3,1" MinHeight="14" FontSize="12" />
+                            <CheckBox IsVisible="{Binding IsCheckOrRadio}" IsChecked="{Binding IsChecked, Mode=TwoWay}" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="0" />
+                            <ComboBox IsVisible="{Binding IsComboBox}" ItemsSource="{Binding Options}" SelectedItem="{Binding Value, Mode=TwoWay}" Background="#CCEEF6FF" Foreground="#111827" BorderBrush="#1473E6" Width="{Binding Width}" Height="{Binding Height}" FontSize="12" />
                           </Grid>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <!-- Interactive Direct PDF Object Edit Boxes (Phase 7) -->
+                    <!-- Interactive Direct PDF Object Edit Overlay -->
                     <ItemsControl ItemsSource="{Binding EditableObjects}"
                                   IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsEditContentMode, FallbackValue=False}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                       <ItemsControl.Styles>
                         <Style Selector="ContentPresenter" x:DataType="vm:EditableObjectViewModel">
                           <Setter Property="Canvas.Left" Value="{Binding X}" />
@@ -854,26 +839,13 @@
                       </ItemsControl.Styles>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:EditableObjectViewModel">
-                          <Button Click="OnEditableObjectClick"
-                                  Tag="{Binding}"
-                                  IsVisible="{Binding !IsDeleted}"
-                                  Width="{Binding Width}"
-                                  Height="{Binding Height}"
-                                  Background="#2210B981"
-                                  BorderBrush="#10B981"
-                                  BorderThickness="1.5"
-                                  Padding="0"
-                                  ToolTip.Tip="{Binding TypeLabel}" />
+                          <Button Click="OnEditableObjectClick" Tag="{Binding}" IsVisible="{Binding !IsDeleted}" Width="{Binding Width}" Height="{Binding Height}" Background="#2210B981" BorderBrush="#10B981" BorderThickness="1.5" Padding="0" ToolTip.Tip="{Binding TypeLabel}" />
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <ItemsControl ItemsSource="{Binding SearchHighlights}"
-                                  IsHitTestVisible="False">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
+                    <!-- Search Highlights Overlay -->
+                    <ItemsControl ItemsSource="{Binding SearchHighlights}" IsHitTestVisible="False">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                       <ItemsControl.Styles>
                         <Style Selector="ContentPresenter" x:DataType="vm:SearchHighlightRect">
                           <Setter Property="Canvas.Left" Value="{Binding X}" />
@@ -882,140 +854,136 @@
                       </ItemsControl.Styles>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:SearchHighlightRect">
-                          <Border Width="{Binding Width}"
-                                  Height="{Binding Height}"
-                                  Background="{Binding IsActive, Converter={x:Static svc:UiConverters.SearchHighlightBrush}}"
-                                  CornerRadius="2" />
+                          <Border Width="{Binding Width}" Height="{Binding Height}" Background="{Binding IsActive, Converter={x:Static svc:UiConverters.SearchHighlightBrush}}" CornerRadius="2" />
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <!-- Inline Live TextBox & Sticky Note Editors -->
+                    <Canvas>
+                      <!-- Live Inline TextBox Editor -->
+                      <TextBox Canvas.Left="{Binding InlineEditorX}"
+                               Canvas.Top="{Binding InlineEditorY}"
+                               MinWidth="{Binding InlineEditorWidth}"
+                               MinHeight="{Binding InlineEditorHeight}"
+                               IsVisible="{Binding HasInlineTextBoxEditor}"
+                               Tag="InlineEditor"
+                               Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SelectedAnnotationText, Mode=TwoWay}"
+                               Foreground="{Binding InlineTextForeground}"
+                               FontSize="{Binding InlineTextFontSize}"
+                               FontWeight="{Binding InlineTextFontWeight}"
+                               FontStyle="{Binding InlineTextFontStyle}"
+                               Background="#EEFFFFFF"
+                               BorderBrush="#1473E6"
+                               BorderThickness="1.5"
+                               AcceptsReturn="True"
+                               TextWrapping="Wrap"
+                               Padding="4,2"
+                               Watermark="Type here..." />
+
+                      <!-- Subtle, Eye-Pleasing Inline Sticky Note Popup Card -->
+                      <Border Canvas.Left="{Binding InlineEditorX}"
+                              Canvas.Top="{Binding InlineEditorY}"
+                              Width="236"
+                              IsVisible="{Binding HasInlineStickyNoteEditor}"
+                              Background="{Binding InlineStickyBackground}"
+                              BorderBrush="#D1D5DB"
+                              BorderThickness="1"
+                              CornerRadius="10"
+                              Padding="10"
+                              BoxShadow="0 6 20 0 #26000000">
+                        <StackPanel Spacing="7">
+                          <Grid ColumnDefinitions="*,Auto,Auto">
+                            <TextBlock Text="Note" FontSize="11.5" FontWeight="SemiBold" Foreground="#374151" VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.DeleteSelectedAnnotationCommand}"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Padding="5,3"
+                                    CornerRadius="5"
+                                    Margin="0,0,4,0"
+                                    ToolTip.Tip="Delete sticky note">
+                              <Path Data="M4,7 H20 M10,11 V17 M14,11 V17 M6,7 L7,20 H17 L18,7 M9,7 V4 H15 V7"
+                                    Stroke="#DC2626" StrokeThickness="1.7" Width="13" Height="13" Stretch="Uniform" />
+                            </Button>
+                            <Button Grid.Column="2"
+                                    Content="Done"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.EndInlineEditCommand}"
+                                    FontSize="11"
+                                    Padding="8,2"
+                                    CornerRadius="5" />
+                          </Grid>
+                          <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                            <Border Padding="1.5" CornerRadius="11" BorderThickness="2" BorderBrush="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsYellowColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                              <Button Width="15" Height="15" CornerRadius="8" Background="#FACC15" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetColorPresetCommand}" CommandParameter="yellow" />
+                            </Border>
+                            <Border Padding="1.5" CornerRadius="11" BorderThickness="2" BorderBrush="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsGreenColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                              <Button Width="15" Height="15" CornerRadius="8" Background="#22C55E" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetColorPresetCommand}" CommandParameter="green" />
+                            </Border>
+                            <Border Padding="1.5" CornerRadius="11" BorderThickness="2" BorderBrush="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsBlueColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                              <Button Width="15" Height="15" CornerRadius="8" Background="#3B82F6" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetColorPresetCommand}" CommandParameter="blue" />
+                            </Border>
+                            <Border Padding="1.5" CornerRadius="11" BorderThickness="2" BorderBrush="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsOrangeColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                              <Button Width="15" Height="15" CornerRadius="8" Background="#F97316" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetColorPresetCommand}" CommandParameter="orange" />
+                            </Border>
+                            <Border Padding="1.5" CornerRadius="11" BorderThickness="2" BorderBrush="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsPurpleColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+                              <Button Width="15" Height="15" CornerRadius="8" Background="#A855F7" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetColorPresetCommand}" CommandParameter="purple" />
+                            </Border>
+                            <Border Width="1" Height="14" Background="#D1D5DB" Margin="3,0" />
+                            <Button Content="S" FontSize="10" Padding="5,1" CornerRadius="4" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetStickyNoteSizeCommand}" CommandParameter="S" ToolTip.Tip="Small note icon" />
+                            <Button Content="M" FontSize="10" Padding="5,1" CornerRadius="4" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetStickyNoteSizeCommand}" CommandParameter="M" ToolTip.Tip="Medium note icon" />
+                            <Button Content="L" FontSize="10" Padding="5,1" CornerRadius="4" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SetStickyNoteSizeCommand}" CommandParameter="L" ToolTip.Tip="Large note icon" />
+                          </StackPanel>
+                          <TextBox Tag="InlineEditor"
+                                   Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.SelectedAnnotationText, Mode=TwoWay}"
+                                   AcceptsReturn="True"
+                                   TextWrapping="Wrap"
+                                   MinHeight="76"
+                                   Background="#F7FFFFFF"
+                                   Foreground="#1F2937"
+                                   BorderBrush="#E5E7EB"
+                                   CornerRadius="6"
+                                   FontSize="12.5"
+                                   Watermark="Write a note..." />
+                        </StackPanel>
+                      </Border>
+
+                      <!-- Subtle Hover Preview Tooltip when Hovering Over a Sticky Note -->
+                      <Border Canvas.Left="{Binding StickyHoverX}"
+                              Canvas.Top="{Binding StickyHoverY}"
+                              MaxWidth="220"
+                              IsVisible="{Binding HasStickyHoverPreview}"
+                              IsHitTestVisible="False"
+                              Background="#F7FFFDF7"
+                              BorderBrush="#D1D5DB"
+                              BorderThickness="1"
+                              CornerRadius="8"
+                              Padding="10,7"
+                              BoxShadow="0 4 14 0 #22000000">
+                        <TextBlock Text="{Binding StickyHoverText}"
+                                   FontSize="12"
+                                   Foreground="#374151"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </Canvas>
                   </Grid>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <!-- Two-Page Spread Horizontal Layout -->
+          <!-- Two-Page Spread Layout -->
           <ItemsControl ItemsSource="{Binding ActiveDocument.DisplayedPages}"
                         IsVisible="{Binding ActiveDocument.IsTwoPageMode, FallbackValue=False}"
                         HorizontalAlignment="Center">
             <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="16" />
-              </ItemsPanelTemplate>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="16" /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PdfPageViewModel">
-                <Border Background="#FFFFFF"
-                        Width="{Binding DisplayWidth}"
-                        Height="{Binding DisplayHeight}"
-                        BoxShadow="0 4 16 0 #55000000"
-                        VerticalAlignment="Top">
+                <Border Background="#FFFFFF" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" BoxShadow="0 2 14 0 #33000000" VerticalAlignment="Top">
                   <Grid>
-                    <Image Source="{Binding Image}"
-                           Width="{Binding DisplayWidth}"
-                           Height="{Binding DisplayHeight}"
-                           Stretch="Fill" />
-                    <controls:AnnotationOverlayControl
-                           Page="{Binding}"
-                           Document="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument}"
-                           Width="{Binding DisplayWidth}"
-                           Height="{Binding DisplayHeight}" />
-                    <!-- Interactive AcroForm Fields Overlay (Phase 6) -->
-                    <ItemsControl ItemsSource="{Binding FormFields}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.Styles>
-                        <Style Selector="ContentPresenter" x:DataType="vm:FormFieldViewModel">
-                          <Setter Property="Canvas.Left" Value="{Binding X}" />
-                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
-                        </Style>
-                      </ItemsControl.Styles>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:FormFieldViewModel">
-                          <Grid Width="{Binding Width}" Height="{Binding Height}">
-                            <TextBox IsVisible="{Binding IsTextField}"
-                                     Text="{Binding Value, Mode=TwoWay}"
-                                     AcceptsReturn="{Binding IsMultiline}"
-                                     Background="#CCEEF6FF"
-                                     Foreground="#111827"
-                                     BorderBrush="#3B82F6"
-                                     BorderThickness="1"
-                                     Padding="3,1"
-                                     MinHeight="14"
-                                     FontSize="12" />
-                            <CheckBox IsVisible="{Binding IsCheckOrRadio}"
-                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Padding="0" />
-                            <ComboBox IsVisible="{Binding IsComboBox}"
-                                      ItemsSource="{Binding Options}"
-                                      SelectedItem="{Binding Value, Mode=TwoWay}"
-                                      Background="#CCEEF6FF"
-                                      Foreground="#111827"
-                                      BorderBrush="#3B82F6"
-                                      Width="{Binding Width}"
-                                      Height="{Binding Height}"
-                                      FontSize="12" />
-                          </Grid>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <!-- Interactive Direct PDF Object Edit Boxes (Phase 7) -->
-                    <ItemsControl ItemsSource="{Binding EditableObjects}"
-                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument.IsEditContentMode, FallbackValue=False}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.Styles>
-                        <Style Selector="ContentPresenter" x:DataType="vm:EditableObjectViewModel">
-                          <Setter Property="Canvas.Left" Value="{Binding X}" />
-                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
-                        </Style>
-                      </ItemsControl.Styles>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:EditableObjectViewModel">
-                          <Button Click="OnEditableObjectClick"
-                                  Tag="{Binding}"
-                                  IsVisible="{Binding !IsDeleted}"
-                                  Width="{Binding Width}"
-                                  Height="{Binding Height}"
-                                  Background="#2210B981"
-                                  BorderBrush="#10B981"
-                                  BorderThickness="1.5"
-                                  Padding="0"
-                                  ToolTip.Tip="{Binding TypeLabel}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <ItemsControl ItemsSource="{Binding SearchHighlights}"
-                                  IsHitTestVisible="False">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.Styles>
-                        <Style Selector="ContentPresenter" x:DataType="vm:SearchHighlightRect">
-                          <Setter Property="Canvas.Left" Value="{Binding X}" />
-                          <Setter Property="Canvas.Top" Value="{Binding Y}" />
-                        </Style>
-                      </ItemsControl.Styles>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SearchHighlightRect">
-                          <Border Width="{Binding Width}"
-                                  Height="{Binding Height}"
-                                  Background="{Binding IsActive, Converter={x:Static svc:UiConverters.SearchHighlightBrush}}"
-                                  CornerRadius="2" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <Image Source="{Binding Image}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Stretch="Fill" />
+                    <controls:AnnotationOverlayControl Page="{Binding}" Document="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActiveDocument}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" />
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -1023,6 +991,228 @@
           </ItemsControl>
         </Grid>
       </ScrollViewer>
+
+      <!-- Floating Vertical Quick-Action Tool Pill on Left Edge of Canvas (exact Acrobat signature pill) -->
+      <Border HorizontalAlignment="Left"
+              VerticalAlignment="Top"
+              Margin="12,180,0,0"
+              Background="#FFFFFF"
+              BorderBrush="#DCDCDC"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="4,6"
+              BoxShadow="0 2 10 0 #26000000"
+              IsVisible="{Binding HasActiveDocument}">
+        <StackPanel Spacing="4">
+          <!-- Select Arrow -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsSelectTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="Select"
+                  ToolTip.Tip="Select &amp; Move Tool">
+            <Path Data="M6,3 L6,18 L10.5,14 L13.5,20 L16,19 L13,13 L18,13 Z"
+                  Fill="{Binding ActiveDocument.IsSelectTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Sticky Note / Comment -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsNoteTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="StickyNote"
+                  ToolTip.Tip="Add Sticky Note Comment">
+            <Path Data="M4,4 H20 V16 H9 L4,20 Z M8,9 H16 M8,12 H13"
+                  Stroke="{Binding ActiveDocument.IsNoteTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Highlight -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsHighlightTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="Highlight"
+                  ToolTip.Tip="Highlight Text / Area">
+            <Path Data="M15,4 L20,9 L10,19 H5 V14 Z M3,21 H21"
+                  Stroke="{Binding ActiveDocument.IsHighlightTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Freehand Pen / Draw -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsInkTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="Ink"
+                  ToolTip.Tip="Freehand Draw / Ink">
+            <Path Data="M4,17 C7,10 11,10 12,14 C13,18 17,12 20,7"
+                  Stroke="{Binding ActiveDocument.IsInkTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Eraser Tool -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsEraserTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="Eraser"
+                  ToolTip.Tip="Eraser — click or drag over drawings, highlights, notes, or shapes to erase">
+            <Path Data="M5,16 L13,8 L20,15 L14,21 H8 Z M3,21 H21"
+                  Stroke="{Binding ActiveDocument.IsEraserTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Text Box -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsTextBoxTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="TextBox"
+                  ToolTip.Tip="Add Text Box">
+            <Path Data="M5,6 H19 M12,6 V19 M9,19 H15"
+                  Stroke="{Binding ActiveDocument.IsTextBoxTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- E-Sign -->
+          <Button Classes="iconBtn"
+                  Click="OnSignDocumentClick"
+                  ToolTip.Tip="Sign Document (Draw / Type / Upload)">
+            <Path Data="M3,19 H21 M5,15 C7,9 10,9 11,13 C12,16 15,11 19,14"
+                  Stroke="#2C2C2C" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Rectangle / Shape -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsRectTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="Rectangle"
+                  ToolTip.Tip="Draw Rectangle Shape">
+            <Path Data="M4,6 H20 V18 H4 Z"
+                  Stroke="{Binding ActiveDocument.IsRectTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+
+          <!-- Stamp -->
+          <Button Classes="iconBtn"
+                  Background="{Binding ActiveDocument.IsStampTool, Converter={x:Static svc:UiConverters.ActiveToolBackground}}"
+                  Command="{Binding ActiveDocument.SelectToolCommand}"
+                  CommandParameter="Stamp"
+                  ToolTip.Tip="Place Stamp (APPROVED / CONFIDENTIAL / DRAFT)">
+            <Path Data="M5,19 H19 M6,15 H18 V12 C18,10 15,10 14,9 V6 A2,2 0 1,0 10,6 V9 C9,10 6,10 6,12 Z"
+                  Stroke="{Binding ActiveDocument.IsStampTool, Converter={x:Static svc:UiConverters.ActiveToolForeground}}"
+                  StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <!-- Floating Contextual Tool Options Bar (Color, Brush Width, Rich Text B/I/U, Sticky Size, Stamp Presets) -->
+      <Border HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Margin="0,10,0,0"
+              Padding="10,6"
+              CornerRadius="20"
+              Background="#FFFFFF"
+              BorderBrush="#D1D5DB"
+              BorderThickness="1"
+              BoxShadow="0 3 14 0 #26000000"
+              IsVisible="{Binding ActiveDocument.ShowToolOptionsBar, FallbackValue=False}">
+        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <!-- Color Swatches with Active Selection Ring Indicator -->
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsYellowColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#FACC15" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="yellow" ToolTip.Tip="Yellow" />
+          </Border>
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsRedColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#EF4444" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="red" ToolTip.Tip="Red" />
+          </Border>
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsBlueColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#1473E6" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="blue" ToolTip.Tip="Blue" />
+          </Border>
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsGreenColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#22C55E" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="green" ToolTip.Tip="Green" />
+          </Border>
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsOrangeColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#F97316" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="orange" ToolTip.Tip="Orange" />
+          </Border>
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsPurpleColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#A855F7" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="purple" ToolTip.Tip="Purple" />
+          </Border>
+          <Border Padding="2" CornerRadius="14" BorderThickness="2" BorderBrush="{Binding ActiveDocument.IsBlackColor, Converter={x:Static svc:UiConverters.SelectedSwatchBorderBrush}}">
+            <Button Width="18" Height="18" CornerRadius="9" Background="#111827" Command="{Binding ActiveDocument.SetColorPresetCommand}" CommandParameter="black" ToolTip.Tip="Black" />
+          </Border>
+
+          <!-- Brush / Stroke Width Options -->
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ActiveDocument.ShowStrokeOptions, FallbackValue=False}" VerticalAlignment="Center">
+            <Border Width="1" Height="18" Background="#E5E5E5" Margin="4,0" />
+            <TextBlock Text="Size:" FontSize="11" Foreground="#4B5563" VerticalAlignment="Center" />
+            <Button Content="1.5" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStrokeWidthPresetCommand}" CommandParameter="1.5" />
+            <Button Content="3" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStrokeWidthPresetCommand}" CommandParameter="3" />
+            <Button Content="6" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStrokeWidthPresetCommand}" CommandParameter="6" />
+            <Button Content="10" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStrokeWidthPresetCommand}" CommandParameter="10" />
+            <Slider Width="76" Minimum="1" Maximum="14" Value="{Binding ActiveDocument.ActiveStrokeWidth, Mode=TwoWay}" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <!-- Rich TextBox Style Options (Size, Bold, Italic, Underline) -->
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ActiveDocument.ShowTextStyleOptions, FallbackValue=False}" VerticalAlignment="Center">
+            <Border Width="1" Height="18" Background="#E5E5E5" Margin="4,0" />
+            <Button Content="12" FontSize="11" Padding="5,2" Command="{Binding ActiveDocument.SetFontSizePresetCommand}" CommandParameter="12" />
+            <Button Content="16" FontSize="11" Padding="5,2" Command="{Binding ActiveDocument.SetFontSizePresetCommand}" CommandParameter="16" />
+            <Button Content="22" FontSize="11" Padding="5,2" Command="{Binding ActiveDocument.SetFontSizePresetCommand}" CommandParameter="22" />
+            <Button Content="32" FontSize="11" Padding="5,2" Command="{Binding ActiveDocument.SetFontSizePresetCommand}" CommandParameter="32" />
+            <ToggleButton Content="B" FontWeight="Bold" IsChecked="{Binding ActiveDocument.ActiveIsBold, Mode=OneWay}" Command="{Binding ActiveDocument.ToggleBoldCommand}" Padding="7,2" ToolTip.Tip="Bold" />
+            <ToggleButton Content="I" FontStyle="Italic" IsChecked="{Binding ActiveDocument.ActiveIsItalic, Mode=OneWay}" Command="{Binding ActiveDocument.ToggleItalicCommand}" Padding="8,2" ToolTip.Tip="Italic" />
+            <ToggleButton Content="U" IsChecked="{Binding ActiveDocument.ActiveIsUnderline, Mode=OneWay}" Command="{Binding ActiveDocument.ToggleUnderlineCommand}" Padding="7,2" ToolTip.Tip="Underline" />
+          </StackPanel>
+
+          <!-- Sticky Note Icon Size -->
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ActiveDocument.ShowStickySizeOptions, FallbackValue=False}" VerticalAlignment="Center">
+            <Border Width="1" Height="18" Background="#E5E5E5" Margin="4,0" />
+            <TextBlock Text="Icon:" FontSize="11" Foreground="#4B5563" VerticalAlignment="Center" />
+            <Button Content="S" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStickyNoteSizeCommand}" CommandParameter="S" />
+            <Button Content="M" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStickyNoteSizeCommand}" CommandParameter="M" />
+            <Button Content="L" FontSize="11" Padding="6,2" Command="{Binding ActiveDocument.SetStickyNoteSizeCommand}" CommandParameter="L" />
+          </StackPanel>
+
+          <!-- Stamp Presets & Custom Stamp -->
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ActiveDocument.ShowStampOptions, FallbackValue=False}" VerticalAlignment="Center">
+            <Border Width="1" Height="18" Background="#E5E5E5" Margin="4,0" />
+            <Button Content="APPROVED" FontSize="10" Padding="6,3" Foreground="#15803D" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="APPROVED" />
+            <Button Content="CONFIDENTIAL" FontSize="10" Padding="6,3" Foreground="#B91C1C" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="CONFIDENTIAL" />
+            <Button Content="DRAFT" FontSize="10" Padding="6,3" Foreground="#1D4ED8" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="DRAFT" />
+            <Button Content="REVIEWED" FontSize="10" Padding="6,3" Foreground="#7E22CE" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="REVIEWED" />
+            <Button Content="FINAL" FontSize="10" Padding="6,3" Foreground="#111827" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="FINAL" />
+            <Button Content="REJECTED" FontSize="10" Padding="6,3" Foreground="#DC2626" Command="{Binding ActiveDocument.SetStampPresetCommand}" CommandParameter="REJECTED" />
+            <TextBox Width="92" FontSize="11" Watermark="Custom..." Text="{Binding ActiveDocument.ActiveStampText, Mode=TwoWay}" Padding="5,2" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <!-- Delete Selected Annotation (Trash Icon Button) -->
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ActiveDocument.HasSelectedAnnotation, FallbackValue=False}" VerticalAlignment="Center">
+            <Border Width="1" Height="18" Background="#E5E5E5" Margin="4,0" />
+            <Button Command="{Binding ActiveDocument.DeleteSelectedAnnotationCommand}"
+                    Background="#FEE2E2"
+                    BorderBrush="#FCA5A5"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="8,3"
+                    ToolTip.Tip="Delete selected annotation (Del)">
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Path Data="M4,7 H20 M10,11 V17 M14,11 V17 M6,7 L7,20 H17 L18,7 M9,7 V4 H15 V7"
+                      Stroke="#DC2626" StrokeThickness="1.7" Width="12" Height="12" Stretch="Uniform" />
+                <TextBlock Text="Delete" FontSize="11" Foreground="#B91C1C" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Subtle Floating Status Toast at Bottom-Left of Canvas -->
+      <Border HorizontalAlignment="Left"
+              VerticalAlignment="Bottom"
+              Margin="14,0,0,10"
+              Padding="10,4"
+              CornerRadius="12"
+              Background="#CCFFFFFF"
+              BorderBrush="#DCDCDC"
+              BorderThickness="1"
+              IsHitTestVisible="False">
+        <TextBlock Text="{Binding StatusMessage}" FontSize="11" Foreground="#374151" />
+      </Border>
 
       <!-- Middle-Mouse Auto-Scroll Visual Anchor Overlay -->
       <Canvas x:Name="AutoScrollOverlayCanvas" IsHitTestVisible="False">
@@ -1046,13 +1236,13 @@
       <!-- Floating Full-Text Search Bar (Ctrl+F) -->
       <Border HorizontalAlignment="Right"
               VerticalAlignment="Top"
-              Margin="0,12,24,0"
+              Margin="0,12,18,0"
               Padding="10,8"
               CornerRadius="8"
-              Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+              Background="#FFFFFF"
+              BorderBrush="#D1D5DB"
               BorderThickness="1"
-              BoxShadow="0 4 18 0 #66000000"
+              BoxShadow="0 4 16 0 #2A000000"
               IsVisible="{Binding ActiveDocument.IsSearchOpen, FallbackValue=False}">
         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <TextBox x:Name="SearchTextBox"
@@ -1060,30 +1250,12 @@
                    Watermark="Find in document..."
                    Text="{Binding ActiveDocument.SearchQuery, Mode=TwoWay}"
                    KeyDown="OnSearchTextBoxKeyDown" />
-          <ToggleButton Content="Aa"
-                        IsChecked="{Binding ActiveDocument.SearchMatchCase, Mode=TwoWay}"
-                        Padding="6,4"
-                        ToolTip.Tip="Match Case" />
-          <Button Content="Find"
-                  Command="{Binding ActiveDocument.ExecuteSearchCommand}"
-                  Padding="8,4" />
-          <Button Content="▲"
-                  Command="{Binding ActiveDocument.PreviousSearchMatchCommand}"
-                  Padding="6,4"
-                  ToolTip.Tip="Previous Match (Shift+F3)" />
-          <Button Content="▼"
-                  Command="{Binding ActiveDocument.NextSearchMatchCommand}"
-                  Padding="6,4"
-                  ToolTip.Tip="Next Match (F3)" />
-          <TextBlock Text="{Binding ActiveDocument.SearchStatusText}"
-                     FontSize="12"
-                     MinWidth="60"
-                     VerticalAlignment="Center"
-                     Opacity="0.8" />
-          <Button Content="×"
-                  Command="{Binding ActiveDocument.CloseSearchCommand}"
-                  Padding="6,4"
-                  ToolTip.Tip="Close Search (Esc)" />
+          <ToggleButton Content="Aa" IsChecked="{Binding ActiveDocument.SearchMatchCase, Mode=TwoWay}" Padding="6,4" ToolTip.Tip="Match Case" />
+          <Button Content="Find" Command="{Binding ActiveDocument.ExecuteSearchCommand}" Padding="8,4" />
+          <Button Content="▲" Command="{Binding ActiveDocument.PreviousSearchMatchCommand}" Padding="6,4" ToolTip.Tip="Previous Match (Shift+F3)" />
+          <Button Content="▼" Command="{Binding ActiveDocument.NextSearchMatchCommand}" Padding="6,4" ToolTip.Tip="Next Match (F3)" />
+          <TextBlock Text="{Binding ActiveDocument.SearchStatusText}" FontSize="12" MinWidth="60" VerticalAlignment="Center" Foreground="#4B5563" />
+          <Button Content="×" Command="{Binding ActiveDocument.CloseSearchCommand}" Padding="6,4" ToolTip.Tip="Close Search (Esc)" />
         </StackPanel>
       </Border>
     </Grid>

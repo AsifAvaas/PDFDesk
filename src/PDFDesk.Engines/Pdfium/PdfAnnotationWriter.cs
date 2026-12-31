@@ -376,32 +376,44 @@ internal static class PdfAnnotationWriter
         {
             case AnnotationTool.Highlight:
             {
-                var rect = fpdf_edit.FPDFPageObjCreateNewRect(
-                    (float)annot.PdfBounds.X,
-                    (float)annot.PdfBounds.Y,
-                    (float)Math.Max(1, annot.PdfBounds.Width),
-                    (float)Math.Max(1, annot.PdfBounds.Height));
-                if (rect is not null && rect.__Instance != IntPtr.Zero)
+                var highlightAlpha = (uint)Math.Clamp((int)Math.Round(alpha * 0.40), 20, 140);
+                var rects = annot.PdfQuadRects.Count > 0 ? annot.PdfQuadRects : [annot.PdfBounds];
+                foreach (var rBox in rects)
                 {
-                    var highlightAlpha = (uint)Math.Clamp((int)Math.Round(alpha * 0.40), 20, 140);
-                    fpdf_edit.FPDFPageObjSetFillColor(rect, r, g, b, highlightAlpha);
-                    fpdf_edit.FPDFPathSetDrawMode(rect, FillModeWinding, stroke: 0);
-                    fpdf_edit.FPDFPageInsertObject(page, rect);
+                    var rect = fpdf_edit.FPDFPageObjCreateNewRect(
+                        (float)rBox.X,
+                        (float)rBox.Y,
+                        (float)Math.Max(1, rBox.Width),
+                        (float)Math.Max(1, rBox.Height));
+                    if (rect is not null && rect.__Instance != IntPtr.Zero)
+                    {
+                        fpdf_edit.FPDFPageObjSetFillColor(rect, r, g, b, highlightAlpha);
+                        fpdf_edit.FPDFPathSetDrawMode(rect, FillModeWinding, stroke: 0);
+                        fpdf_edit.FPDFPageInsertObject(page, rect);
+                    }
                 }
                 break;
             }
 
             case AnnotationTool.Underline:
             {
-                var y = (float)annot.PdfBounds.Y;
-                InsertLinePathUnsafe(page, (float)annot.PdfBounds.X, y, (float)annot.PdfBounds.Right, y, r, g, b, alpha, strokeW);
+                var rects = annot.PdfQuadRects.Count > 0 ? annot.PdfQuadRects : [annot.PdfBounds];
+                foreach (var rBox in rects)
+                {
+                    var y = (float)rBox.Y;
+                    InsertLinePathUnsafe(page, (float)rBox.X, y, (float)rBox.Right, y, r, g, b, alpha, strokeW);
+                }
                 break;
             }
 
             case AnnotationTool.Strikethrough:
             {
-                var y = (float)(annot.PdfBounds.Y + annot.PdfBounds.Height * 0.5);
-                InsertLinePathUnsafe(page, (float)annot.PdfBounds.X, y, (float)annot.PdfBounds.Right, y, r, g, b, alpha, strokeW);
+                var rects = annot.PdfQuadRects.Count > 0 ? annot.PdfQuadRects : [annot.PdfBounds];
+                foreach (var rBox in rects)
+                {
+                    var y = (float)(rBox.Y + rBox.Height * 0.5);
+                    InsertLinePathUnsafe(page, (float)rBox.X, y, (float)rBox.Right, y, r, g, b, alpha, strokeW);
+                }
                 break;
             }
 
@@ -515,6 +527,14 @@ internal static class PdfAnnotationWriter
                 if (!string.IsNullOrWhiteSpace(annot.Text))
                 {
                     var fontSize = (float)Math.Clamp(annot.FontSize, 6, 96);
+                    var fontName = (annot.IsBold, annot.IsItalic) switch
+                    {
+                        (true, true) => "Helvetica-BoldOblique",
+                        (true, false) => "Helvetica-Bold",
+                        (false, true) => "Helvetica-Oblique",
+                        _ => "Helvetica"
+                    };
+
                     var lines = annot.Text.Replace("\r\n", "\n").Split('\n');
                     var startY = annot.PdfBounds.Y + Math.Max(fontSize, annot.PdfBounds.Height) - fontSize;
 
@@ -525,14 +545,29 @@ internal static class PdfAnnotationWriter
                             continue;
                         }
 
+                        var lineY = startY - i * (fontSize * 1.25);
                         InsertTextObjectUnsafe(
                             doc,
                             page,
                             lines[i],
                             fontSize,
                             annot.PdfBounds.X,
-                            startY - i * (fontSize * 1.25),
-                            r, g, b, alpha);
+                            lineY,
+                            r, g, b, alpha,
+                            fontName);
+
+                        if (annot.IsUnderline)
+                        {
+                            var estWidth = Math.Max(12.0, lines[i].Length * fontSize * 0.52);
+                            InsertLinePathUnsafe(
+                                page,
+                                (float)annot.PdfBounds.X,
+                                (float)(lineY - 2),
+                                (float)(annot.PdfBounds.X + estWidth),
+                                (float)(lineY - 2),
+                                r, g, b, alpha,
+                                Math.Max(0.8f, fontSize * 0.07f));
+                        }
                     }
                 }
                 break;
@@ -693,9 +728,10 @@ internal static class PdfAnnotationWriter
         float fontSize,
         double x,
         double y,
-        uint r, uint g, uint b, uint a)
+        uint r, uint g, uint b, uint a,
+        string fontName = "Helvetica")
     {
-        var textObj = fpdf_edit.FPDFPageObjNewTextObj(doc, "Helvetica", fontSize);
+        var textObj = fpdf_edit.FPDFPageObjNewTextObj(doc, fontName, fontSize);
         if (textObj is null || textObj.__Instance == IntPtr.Zero)
         {
             return;

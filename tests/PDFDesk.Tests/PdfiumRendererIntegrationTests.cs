@@ -91,6 +91,11 @@ public sealed class PdfiumRendererIntegrationTests
             Assert.Single(bookmarks);
             Assert.Equal("Chapter 1", bookmarks[0].Title);
             Assert.Equal(0, bookmarks[0].PageIndex);
+
+            // Ctrl+A full-page text selection + tight text bounding rects
+            var allText = await renderer.GetAllPageTextAsync(0);
+            Assert.Contains("Hello PDFDesk World", allText.Text);
+            Assert.NotEmpty(allText.PdfRects);
         }
         finally
         {

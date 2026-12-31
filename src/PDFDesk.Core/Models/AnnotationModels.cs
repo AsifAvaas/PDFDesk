@@ -20,7 +20,8 @@ public enum AnnotationTool
     TextBox,
     Image,
     Stamp,
-    Redaction
+    Redaction,
+    Eraser
 }
 
 /// <summary>
@@ -48,11 +49,15 @@ public sealed class PdfAnnotation
     public AnnotationTool Type { get; init; }
     public Rect2D PdfBounds { get; set; }
     public List<Point2D> PdfPoints { get; init; } = [];
+    public List<Rect2D> PdfQuadRects { get; init; } = [];
     public PdfColor Color { get; set; } = PdfColor.Yellow;
     public double StrokeWidth { get; set; } = 2.0;
     public double Opacity { get; set; } = 1.0;
     public string Text { get; set; } = string.Empty;
     public double FontSize { get; set; } = 14.0;
+    public bool IsBold { get; set; }
+    public bool IsItalic { get; set; }
+    public bool IsUnderline { get; set; }
     public byte[]? ImageBgraPixels { get; set; }
     public int ImagePixelWidth { get; set; }
     public int ImagePixelHeight { get; set; }
@@ -64,17 +69,29 @@ public sealed class PdfAnnotation
         Type = Type,
         PdfBounds = PdfBounds,
         PdfPoints = [.. PdfPoints],
+        PdfQuadRects = [.. PdfQuadRects],
         Color = Color,
         StrokeWidth = StrokeWidth,
         Opacity = Opacity,
         Text = Text,
         FontSize = FontSize,
+        IsBold = IsBold,
+        IsItalic = IsItalic,
+        IsUnderline = IsUnderline,
         ImageBgraPixels = ImageBgraPixels,
         ImagePixelWidth = ImagePixelWidth,
         ImagePixelHeight = ImagePixelHeight,
         CreatedAtUtc = CreatedAtUtc
     };
 }
+
+/// <summary>
+/// Represents a contiguous text selection on a PDF page with its extracted text and per-line PDF bounding boxes.
+/// </summary>
+public sealed record PdfTextSelection(
+    int PageIndex,
+    string Text,
+    IReadOnlyList<Rect2D> PdfRects);
 
 /// <summary>
 /// Optional document-wide header, footer, page numbers, and watermark settings applied when saving.

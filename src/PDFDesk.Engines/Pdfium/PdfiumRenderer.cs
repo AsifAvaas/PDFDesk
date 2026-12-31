@@ -551,6 +551,140 @@ public sealed class PdfiumRenderer : IPdfRenderer
         }, cancellationToken);
     }
 
+    public PdfTextSelection GetTextSelection(int pageIndex, Point2D startPdf, Point2D endPdf)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        lock (PdfiumEngineInitializer.NativeLock)
+        {
+            if (_document is null || _document.__Instance == IntPtr.Zero || pageIndex < 0 || pageIndex >= _pageCount)
+            {
+                return new PdfTextSelection(pageIndex, string.Empty, []);
+            }
+
+            var page = fpdfview.FPDF_LoadPage(_document, pageIndex);
+            if (page is null || page.__Instance == IntPtr.Zero)
+            {
+                return new PdfTextSelection(pageIndex, string.Empty, []);
+            }
+
+            FpdfTextpageT? textPage = null;
+            try
+            {
+                textPage = fpdf_text.FPDFTextLoadPage(page);
+                if (textPage is null || textPage.__Instance == IntPtr.Zero)
+                {
+                    return new PdfTextSelection(pageIndex, string.Empty, []);
+                }
+
+                var startChar = fpdf_text.FPDFTextGetCharIndexAtPos(textPage, startPdf.X, startPdf.Y, 16.0, 16.0);
+                var endChar = fpdf_text.FPDFTextGetCharIndexAtPos(textPage, endPdf.X, endPdf.Y, 16.0, 16.0);
+
+                if (startChar < 0 || endChar < 0)
+                {
+                    return new PdfTextSelection(pageIndex, string.Empty, []);
+                }
+
+                var first = Math.Min(startChar, endChar);
+                var last = Math.Max(startChar, endChar);
+                var count = (last - first) + 1;
+
+                return ExtractTextSelectionUnsafe(textPage, pageIndex, first, count);
+            }
+            finally
+            {
+                if (textPage is not null && textPage.__Instance != IntPtr.Zero)
+                {
+                    fpdf_text.FPDFTextClosePage(textPage);
+                }
+
+                fpdfview.FPDF_ClosePage(page);
+            }
+        }
+    }
+
+    public Task<PdfTextSelection> GetAllPageTextAsync(int pageIndex, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            lock (PdfiumEngineInitializer.NativeLock)
+            {
+                EnsureDocumentOpen();
+                ValidatePageIndex(pageIndex);
+
+                var page = fpdfview.FPDF_LoadPage(_document!, pageIndex);
+                if (page is null || page.__Instance == IntPtr.Zero)
+                {
+                    return new PdfTextSelection(pageIndex, string.Empty, []);
+                }
+
+                FpdfTextpageT? textPage = null;
+                try
+                {
+                    textPage = fpdf_text.FPDFTextLoadPage(page);
+                    if (textPage is null || textPage.__Instance == IntPtr.Zero)
+                    {
+                        return new PdfTextSelection(pageIndex, string.Empty, []);
+                    }
+
+                    var totalChars = fpdf_text.FPDFTextCountChars(textPage);
+                    if (totalChars <= 0)
+                    {
+                        return new PdfTextSelection(pageIndex, string.Empty, []);
+                    }
+
+                    return ExtractTextSelectionUnsafe(textPage, pageIndex, 0, totalChars);
+                }
+                finally
+                {
+                    if (textPage is not null && textPage.__Instance != IntPtr.Zero)
+                    {
+                        fpdf_text.FPDFTextClosePage(textPage);
+                    }
+
+                    fpdfview.FPDF_ClosePage(page);
+                }
+            }
+        }, cancellationToken);
+    }
+
+    private static PdfTextSelection ExtractTextSelectionUnsafe(
+        FpdfTextpageT textPage,
+        int pageIndex,
+        int startIndex,
+        int charCount)
+    {
+        var buffer = new ushort[charCount + 1];
+        var written = fpdf_text.FPDFTextGetText(textPage, startIndex, charCount, ref buffer[0]);
+        var sb = new StringBuilder(Math.Max(0, written));
+        for (var i = 0; i < written - 1; i++)
+        {
+            sb.Append((char)buffer[i]);
+        }
+
+        var rectCount = fpdf_text.FPDFTextCountRects(textPage, startIndex, charCount);
+        var rects = new List<Rect2D>(Math.Max(0, rectCount));
+        for (var r = 0; r < rectCount; r++)
+        {
+            double left = 0, top = 0, right = 0, bottom = 0;
+            if (fpdf_text.FPDFTextGetRect(textPage, r, ref left, ref top, ref right, ref bottom) != 0)
+            {
+                var w = Math.Max(0, right - left);
+                var h = Math.Max(0, top - bottom);
+                if (w > 0.5 && h > 0.5)
+                {
+                    rects.Add(new Rect2D(left, bottom, w, h));
+                }
+            }
+        }
+
+        return new PdfTextSelection(pageIndex, sb.ToString(), rects);
+    }
+
     private delegate ulong PdfiumUtf16Reader(ref ushort buffer, ulong byteLength);
 
     private static string ReadFormStringUnsafe(PdfiumUtf16Reader reader)
