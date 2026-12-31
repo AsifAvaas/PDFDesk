@@ -72,6 +72,61 @@ jobs:
           if [[ "$VER" != v* ]]; then VER="dev"; fi
           tar -czf "release-assets/PDFDesk-${VER}-${{ matrix.rid }}.tar.gz" -C "publish" "PDFDesk-${{ matrix.rid }}"
 
+      - name: Package Ubuntu / Debian .deb installer
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -e
+          VER_RAW="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VER_RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then VER_RAW="1.0.4"; fi
+
+          PKG_ROOT="deb-pkg"
+          rm -rf "$PKG_ROOT"
+          mkdir -p "$PKG_ROOT/DEBIAN"
+          mkdir -p "$PKG_ROOT/opt/pdfdesk"
+          mkdir -p "$PKG_ROOT/usr/bin"
+          mkdir -p "$PKG_ROOT/usr/share/applications"
+          mkdir -p "$PKG_ROOT/usr/share/icons/hicolor/256x256/apps"
+
+          cp -a "publish/PDFDesk-linux-x64/." "$PKG_ROOT/opt/pdfdesk/"
+          chmod 755 "$PKG_ROOT/opt/pdfdesk/PDFDesk"
+          ln -s /opt/pdfdesk/PDFDesk "$PKG_ROOT/usr/bin/pdfdesk"
+          cp "src/PDFDesk.Desktop/Assets/PDFDesk.png" "$PKG_ROOT/usr/share/icons/hicolor/256x256/apps/pdfdesk.png"
+
+          cat > "$PKG_ROOT/usr/share/applications/pdfdesk.desktop" <<'EOF'
+          [Desktop Entry]
+          Name=PDFDesk
+          Comment=Fast, 100% offline, watermark-free desktop PDF viewer and editor
+          Exec=/opt/pdfdesk/PDFDesk %F
+          Icon=pdfdesk
+          Terminal=false
+          Type=Application
+          Categories=Office;Viewer;Graphics;
+          MimeType=application/pdf;
+          StartupWMClass=PDFDesk
+          EOF
+
+          INSTALLED_KB=$(du -sk "$PKG_ROOT/opt/pdfdesk" | awk '{print $1}')
+
+          cat > "$PKG_ROOT/DEBIAN/control" <<EOF
+          Package: pdfdesk
+          Version: ${VER_RAW}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Installed-Size: ${INSTALLED_KB}
+          Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6
+          Recommends: tesseract-ocr, qpdf
+          Maintainer: Asif A Khuda <asif@pdfdesk.local>
+          Homepage: https://github.com/AsifAvaas/PDFDesk
+          Description: Fast, 100% offline, watermark-free desktop PDF studio
+           PDFDesk is a native cross-platform PDF viewer and editor built with
+           .NET 9, Avalonia UI, and PDFium. Includes rich-text in-place editing,
+           page organization, annotations, e-signatures, OCR, and true redaction.
+          EOF
+
+          dpkg-deb --build --root-owner-group "$PKG_ROOT" "release-assets/pdfdesk_${VER_RAW}_amd64.deb"
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -112,8 +167,9 @@ jobs:
             | Platform | Archive | Quick Start |
             | :--- | :--- | :--- |
             | **Windows (x64)** | `PDFDesk-${{ github.ref_name }}-win-x64.zip` | Unzip and double-click **`PDFDesk.exe`** |
+            | **Ubuntu / Debian (x64)** | `pdfdesk_*_amd64.deb` | Double-click or run `sudo apt install ./pdfdesk_*_amd64.deb` |
+            | **Linux Portable (x64)** | `PDFDesk-${{ github.ref_name }}-linux-x64.tar.gz` | Extract and run `./PDFDesk-linux-x64/PDFDesk` |
             | **macOS (Apple Silicon)** | `PDFDesk-${{ github.ref_name }}-osx-arm64.tar.gz` | Extract, run `xattr -cr PDFDesk-osx-arm64` once, then `./PDFDesk-osx-arm64/PDFDesk` |
-            | **Linux (x64)** | `PDFDesk-${{ github.ref_name }}-linux-x64.tar.gz` | Extract and run `./PDFDesk` |
 
             ---
 

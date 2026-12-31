@@ -53,8 +53,9 @@ Self-contained builds include the .NET runtime and PDFium — **no extra runtime
 | Platform | Package | How to Run |
 | :--- | :--- | :--- |
 | **Windows (x64)** | [`PDFDesk-win-x64.zip`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Unzip the archive and double-click **`PDFDesk.exe`** (also supports **Open with PDFDesk**) |
+| **Ubuntu / Debian (x64)** | [`pdfdesk_amd64.deb`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Double-click or run `sudo apt install ./pdfdesk_*_amd64.deb` (adds App Launcher & **Open with PDFDesk**) |
+| **Linux Portable (x64)** | [`PDFDesk-linux-x64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract and run `./PDFDesk-linux-x64/PDFDesk` |
 | **macOS (Apple Silicon)** | [`PDFDesk-osx-arm64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract, run `xattr -cr PDFDesk-osx-arm64` once (unsigned app), then `./PDFDesk-osx-arm64/PDFDesk` |
-| **Linux (x64)** | [`PDFDesk-linux-x64.tar.gz`](https://github.com/AsifAvaas/PDFDesk/releases/latest) | Extract and run `./PDFDesk-linux-x64/PDFDesk` |
 
 > **Browse all releases & checksums:** [GitHub Releases →](https://github.com/AsifAvaas/PDFDesk/releases)
 
